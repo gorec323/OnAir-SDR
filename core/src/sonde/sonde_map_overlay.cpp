@@ -11,10 +11,8 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include "dect2/common/version.h"
 
-#ifndef ONAIR_VERSION
-#define ONAIR_VERSION "dev"
-#endif
 
 namespace dect2 {
 
@@ -165,7 +163,7 @@ bool SondePredictor::request(const std::string& serial, const tawhiri::Request& 
         iptv::HttpResult hr;
         std::string body;
         tawhiri::Result res;
-        if (u.compare(0, 8, "https://") == 0 && !iptv::httpsAvailable()) res.error = "this build of OnAir has no HTTPS support, so the predictor cannot be reached";
+        if (u.compare(0, 8, "https://") == 0 && !iptv::httpsAvailable()) res.error = "this build of OnAir SDR has no HTTPS support, so the predictor cannot be reached";
         else if (!iptv::httpRequestAll(u, o, body, hr, 4u << 20)) res.error = hr.error.empty() ? "no answer from the predictor" : hr.error;
         else {
             res = tawhiri::parse(body);

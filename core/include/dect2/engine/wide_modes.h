@@ -23,6 +23,7 @@ namespace dect2 {
 struct RxTelemetry;
 struct WideStatus;
 struct DmrTelemetry;
+class DrmReceiver;
 
 // A DMR carrier carries a voice call now (either time slot): the whole-span sound goes to a call before a carrier that is only locked, such as
 // a trunking control channel sending CSBKs all the time (WideOps::voice)
@@ -53,13 +54,14 @@ public:
     static const std::vector<int>& modes();      // all of them
     static CarrierCfg cfgFor(int stdMode);       // the raster and limits of the mode
     static std::vector<std::string> freqDbModes(int stdMode);   // the frequency database's mode ids of the mode
-    // Sets the span rate; gridOriginHz: the tuned channel's offset from the span centre (the raster passes through it)
+    // Sets the span rate; gridOriginHz: the tuned channel's offset from the span centre (a reported row snaps to a known channel; else, if the tuned channel is known, to the raster through it; else to the absolute raster)
     void configure(int stdMode, double spanRate, double gridOriginHz);
     void reset();
     void clearResults();
     void feed(int stdMode, const cf32* x, size_t n);
     // fills t (standard, seq, state, the mode's telemetry, t.wide, t.wideStatus) when something changed since lastSeq
     bool telemetry(int stdMode, RxTelemetry& t, uint64_t& lastSeq);
+    bool withDrmCarrier(int carrierId, const std::function<bool(DrmReceiver&)>& visitReceiver);
     void setSelected(int carrierId);
     void setMuted(bool m);
     // Mute every decoder except the explicitly selected carrier in one mode.

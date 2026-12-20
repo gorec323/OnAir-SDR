@@ -146,38 +146,49 @@ static void testDmrBank() {
     CHECK(t.dmr.callLog.empty(), "clearResults left %zu calls", t.dmr.callLog.size());
 }
 
-// dmrTalking (the whole-span sound rule's voice hook): true while a voice call is on the air, false in the idle time between calls. A base
-// station: its idle bursts keep the carrier locked between calls, as a control channel's CSBKs do.
+// dmrTalking is the voice hook of the whole-span sound rule: a base station whose idle bursts keep the carrier locked between calls
+// must read as talking only while a voice call is going on
 static void testDmrTalking() {
-    DmrGenConfig g; g.rate = kFs; g.cc = 3; g.seed = 7; g.snrDb = 35; g.traffic = 1;
-    DmrSignal sig(g);
+    DmrTelemetry hand;
+    hand.slot[0].state = 1;
+    CHECK(dmrTalking(hand), "slot 1 voice not read as talking");
+    hand.slot[0].state = 3; hand.slot[1].state = 1;
+    CHECK(dmrTalking(hand), "slot 2 voice not read as talking");
+    hand.slot[1].state = 3;
+    CHECK(!dmrTalking(hand), "both slots idle read as talking");
+
+    DmrGenConfig cfg;
+    cfg.rate = 2.4e6; cfg.cc = 3; cfg.seed = 7; cfg.snrDb = 35; cfg.traffic = 1;
+    DmrSignal gen(cfg);
     DmrReceiver rx;
-    rx.configure(kFs);
-    std::vector<cf32> buf((size_t)(kFs * 0.05));
-    DmrTelemetry t; uint64_t seq = 0;
-    int inCallTrue = 0, inCall = 0, idleFalse = 0, idle = 0;
-    for (int i = 0; i < 600; i++) {   // 30 s in 50 ms steps
-        const double s = i * 0.05;
-        sig.generate(buf.data(), buf.size());
-        rx.feed(buf.data(), buf.size());
+    rx.setSilent(true);
+    rx.configure(2.4e6);
+    const size_t blk = (size_t)(2.4e6 * 0.05);
+    std::vector<cf32> buf(blk);
+    uint64_t seq = 0;
+    int inCall = 0, talkIn = 0, idle = 0, talkIdle = 0;
+    for (int step = 0; step < 600; step++) {
+        gen.generate(buf.data(), blk);
+        rx.feed(buf.data(), blk);
+        DmrTelemetry t;
         if (rx.telemetry(t, seq)) seq = t.seq;
-        if (s < 2.0 || t.state != 2) continue;   // locked first
-        const double now = sig.seconds();
-        bool voice = false, closeBy = false;
-        for (const auto& tr : sig.truth()) {
-            if (tr.kind > 2) continue;
-            const double end = tr.finished ? tr.endSec : 1e9;   // a call still going on
-            if (now > tr.startSec + 0.6 && now < end - 0.2) voice = true;   // well inside a call (the receiver needs a few bursts)
-            if (now > tr.startSec - 0.3 && now < end + 1.5) closeBy = true;     // the start, the call or its hang time
+        else rx.telemetry(t, 0);
+        const double now = gen.seconds();
+        if (now < 2.0 || t.state != 2) continue;
+        bool voice = false, close = false;
+        for (const DmrTruth& e : gen.truth()) {
+            if (e.kind > 2) continue;
+            const double end = e.finished ? e.endSec : 1e9;
+            if (now > e.startSec + 0.6 && now < end - 0.2) voice = true;
+            if (now > e.startSec - 0.3 && now < end + 1.5) close = true;
         }
-        const bool talk = dmrTalking(t);
-        if (voice) { inCall++; inCallTrue += talk; }
-        else if (!closeBy) { idle++; idleFalse += !talk; }
+        if (voice) { inCall++; if (dmrTalking(t)) talkIn++; }
+        else if (!close) { idle++; if (!dmrTalking(t)) talkIdle++; }
     }
-    printf("dmrTalking: true in %d of %d moments inside calls, false in %d of %d idle moments\n", inCallTrue, inCall, idleFalse, idle);
+    printf("dmrTalking: true in %d of %d moments inside calls, false in %d of %d idle moments\n", talkIn, inCall, talkIdle, idle);
     CHECK(inCall >= 20 && idle >= 20, "the signal held too little call (%d) or idle (%d) time to judge", inCall, idle);
-    CHECK(inCallTrue >= inCall * 9 / 10, "talking during calls only %d of %d", inCallTrue, inCall);
-    CHECK(idleFalse >= idle * 9 / 10, "talking between calls %d of %d", idle - idleFalse, idle);
+    CHECK(talkIn * 10 >= inCall * 9, "talking during calls only %d of %d", talkIn, inCall);
+    CHECK(talkIdle * 10 >= idle * 9, "talking between calls %d of %d", talkIdle, idle);
 }
 
 // snapping to the raster: nearest channel centre, with the raster through the tuned channel (origin) and any step
@@ -262,7 +273,55 @@ static void testLocations() {
     CHECK(capped.locations.size() == 512 && capped.locations.front().unixSec == 88, "cap keeps the newest 512");
 }
 
+// #757: the frequency a whole-span row reports is the carrier's true RF: a known channel first, else the raster through a known dial, else the absolute raster
+static double rep(double dialHz, double carrierHz, double step, const std::vector<double>& known) { return dialHz + wideReportedHz(carrierHz - dialHz, dialHz, true, 0, step, known); }
+static void testAbsoluteFrequency() {
+    const double dial = 446.0031e6, off = 50e3;
+    const double centre = wideSpanCentreHz(dial - off, off);          // offset tuning: the radio sits off below the channel
+    CHECK(std::fabs(centre - dial) < 1e-6, "span centre = LO + offset = the dial, not 50 kHz away");
+    const std::vector<double> none;
+    // (c) nothing known: the absolute 12.5 kHz grid; a signal half-way between two channels stays as measured
+    CHECK(std::fabs(rep(dial, 446.00625e6, 12500, none) - 446.00625e6) < 1e-3, "unknown off-grid carrier reported as it is");
+    CHECK(std::fabs(rep(dial, 446.0140e6, 12500, none) - 446.0125e6) < 1e-3, "unknown: snaps to the absolute 12.5 kHz grid, not to a raster through the dial");
+    CHECK(std::fabs(rep(dial, 446.0125e6 + 3100, 12500, none) - 446.0125e6) < 1e-3, "unknown: 3.1 kHz off a channel snaps to it");
+    // centre unknown: the old raster through the span centre
+    CHECK(std::fabs(wideReportedHz(38300, 0, false, 0, 12500) - 37500) < 1e-6, "no centre: relative raster");
+    // (a) a known channel keeps its true frequency, whatever grid it sits on (dial on the channel)
+    struct T { const char* what; double dial, carrier, step, want; std::vector<double> known; };
+    const std::vector<T> tab = {
+        {"P25 US VHF 155.7525, dial on it", 155.7525e6, 155.7536e6, 12500, 155.7525e6, {155.7525e6}},
+        {"DMR 151.0025, dial on it", 151.0025e6, 151.0031e6, 12500, 151.0025e6, {151.0025e6}},
+        {"POCSAG 152.4800, 25 kHz step", 152.4800e6, 152.4811e6, 25000, 152.4800e6, {152.4800e6}},
+        {"PMR446 446.00625 (6.25 kHz off the 12.5 grid)", 446.0031e6, 446.00625e6 + 1500, 12500, 446.00625e6, {446.00625e6}},
+        {"dPMR446 446.103125 with 1.6 kHz drift", 446.1e6, 446.103125e6 + 1600, 12500, 446.103125e6, {446.103125e6}},
+        {"dPMR446 446.103125 with 1.6 kHz drift, dial elsewhere", 446.0031e6, 446.103125e6 - 1600, 12500, 446.103125e6, {446.103125e6}},
+        // (b) the carrier is not a known channel but the dial is: the raster through the dial (the old behaviour)
+        {"unknown carrier, dial 151.0025 known", 151.0025e6, 151.0150e6 + 700, 12500, 151.0150e6, {151.0025e6}},
+        {"unknown carrier, dial 155.7525 known", 155.7525e6, 155.7650e6 - 900, 12500, 155.7650e6, {155.7525e6}},
+        // (c) only the absolute grid when neither is known
+        {"nothing known, 155.7525 falls back to the 0 Hz grid", 155.7525e6, 155.7525e6, 12500, 155.7500e6, {}},
+    };
+    for (const T& c : tab) { const double got = rep(c.dial, c.carrier, c.step, c.known); CHECK(std::fabs(got - c.want) < 1e-3, "%s: reported %.6f MHz, want %.6f", c.what, got / 1e6, c.want / 1e6); }
+}
+
+// the same through a real bank: centre set (as the engine does), a DMR carrier 1.5 kHz off the 446.0125 channel -> its row is at 446.0125
+static void testBankAbsoluteRow() {
+    const double centre = 446.0031e6, chan = 446.0125e6;
+    DmrGenConfig g; g.rate = kFs; g.cc = 1; g.seed = 5; g.cfoHz = chan + 1500 - centre; g.rms = 0.1; g.snrDb = 35; g.traffic = 2;
+    DmrSignal sig(g);
+    WideModes wm;
+    wm.configure(10, kFs, 0);
+    wm.setCenterHz(centre);
+    std::vector<cf32> b((size_t)(kFs * 0.1));
+    uint64_t seq = 0; RxTelemetry t;
+    for (double s = 0; s < 6.0; s += 0.1) { sig.generate(b.data(), b.size()); wm.feed(10, b.data(), b.size()); wm.telemetry(10, t, seq); }
+    CHECK(t.wide.size() == 1, "bank: %zu rows, want 1", t.wide.size());
+    for (auto& r : t.wide) CHECK(std::fabs(centre + r.hz - chan) < 1.0, "bank: row at %.6f MHz, want %.6f", (centre + r.hz) / 1e6, chan / 1e6);
+}
+
 int main() {
+    testAbsoluteFrequency();
+    testBankAbsoluteRow();
     testLocations();
     for (double st : {12.5, 6.25, 25.0}) for (double o : {0.0, 6250.0, -4300.0}) testDmrGrid(st, o);
     testDmrTalking();

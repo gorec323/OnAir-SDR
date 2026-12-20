@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "dect2/presets/preset.h"
 #include "dect2/engine/retired_modes.h"
 #include <algorithm>
@@ -153,7 +154,7 @@ J::Value toJson(const Preset& p, const ExportOptions& o) {
 bool fromJson(const J::Value& j, Preset& out, std::string& err) {
     err.clear();
     if (j.type != J::Value::Obj) { err = "not a preset"; return false; }
-    if (j.str("format") != "onair-preset") { err = "not an OnAir preset file"; return false; }
+    if (j.str("format") != "onair-preset") { err = "not an OnAir SDR preset file"; return false; }
     Preset p;
     p.version = (int)j.num("version", 1);
     if (p.version < 1) { err = "bad version"; return false; }
@@ -363,14 +364,14 @@ bool loadStoreText(const std::string& text, Store& out, std::string& err) {
 bool saveStoreFile(const std::string& path, const Store& s, std::string& err) {
     const std::string tmp = path + ".tmp";
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        dect2::SaveStream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) { err = "cannot write " + tmp; return false; }
         f << storeText(s);
         if (!f) { err = "write failed"; return false; }
     }
-    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
-        std::remove(path.c_str());   // Windows: rename does not replace
-        if (std::rename(tmp.c_str(), path.c_str()) != 0) { err = "cannot replace " + path; return false; }
+    if (dect2::saveRenameC(tmp.c_str(), path.c_str()) != 0) {
+        dect2::saveRemoveC(path.c_str());   // Windows: rename does not replace
+        if (dect2::saveRenameC(tmp.c_str(), path.c_str()) != 0) { err = "cannot replace " + path; return false; }
     }
     return true;
 }

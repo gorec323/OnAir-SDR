@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/audio/clip_min.h"
 #include "dect2/codec/codec_paths.h"
 #include "dect2/net/ws_trace.h"
 // Saved settings: loadPrefs() and savePrefs(). The plain keys (a flag, a number with limits, a text) are one table, kKeys,
@@ -8,6 +9,7 @@
 // spectrum range, the FM station lists, the wide-capture mask) are written out below the table.
 #include "dect2/limits.h"
 #include "dect2/engine/retired_modes.h"
+#include "dect2/source/iq_file.h"
 #include "../app.h"
 #include "state_internal.h"
 #include "../ais/ais_alerts_ui.h"
@@ -132,7 +134,7 @@ const std::vector<PrefKey>& keyTable() {
         flagB("specHold", AT(a.peakHold), false, false, true),
         real("holdDecay", AT(a.holdDecay), 0, 60),
         real("specAvg", AT(a.specAvgSec), 0, 5), num("specFft", AT(a.specFft), 0, 0, 1048576, true), real("specLine", AT(a.specLine), 0.6, 3),
-        flagB("specFill", AT(a.specFill), true, false, true), flagB("specGrid", AT(a.specGrid), false, false, true), flagB("specPeaks", AT(a.specPeaks), false, false, true), flagB("specLabels", AT(a.specLabels), true, false, true), flagB("wfLabels", AT(a.wfLabels), true, false, true), num("specLabelMask", AT(a.specLabelMask), 63, 0, 63, true),
+        flagB("specFill", AT(a.specFill), true, false, true), flagB("specGrid", AT(a.specGrid), false, false, true), flagB("specPeaks", AT(a.specPeaks), false, false, true), flagB("specLabels", AT(a.specLabels), true, false, true), flagB("wfNames", AT(a.wfLabels), false, false, true), num("specLabelMask", AT(a.specLabelMask), 63, 0, 63, true),
         flagB("specReadout", AT(a.specReadout), false, false, true), flagB("specDbm", AT(a.specDbm), false, false, true),
         num("specLook", AT(a.specLook), 1, 0, slook::NumLooks - 1, true), num("tunerLook", AT(a.tunerStyle), 1, 0, 1, true), num("specAxisLabels", AT(a.specAxisLabels), -1, -1, 1, true),
         real("specLabelSize", AT(a.specLabelSize), 0.7, 1.6), num("specSmoothTrace", AT(a.specSmoothTrace), -1, -1, 4, true),
@@ -156,17 +158,13 @@ const std::vector<PrefKey>& keyTable() {
         num("bw", AT(a.bwIdx), 0, 0, (int)(sizeof kBw / sizeof *kBw) - 1),
         shared(flagB("bwAuto", AT(a.bwAuto), false, true, true)),
         // ---- shared by all receivers (written by receiver 1)
-        shared(flagB("newUi", AT(a.newUi), true, true)),
         shared(flagB("dockOn", AT(a.dockOn), false, true)),
-        shared(flagB("videoGenOpen", AT(a.videoGenOpen), false)),   // Tools > Digital video generator
+        shared(flagB("videoGenOpen", AT(a.videoGenOpen), false)),   // Advanced > Signal generators > Digital video generator
         shared(scaled("splitSide", AT(a.splitSide), 1, 0, 1, 0, false)), shared(scaled("splitRight", AT(a.splitRight), 1, 0, 1, 0, false)),
-        shared(scaled("splitBottom", AT(a.splitBottom), 1, 0, 1, 0, false)), shared(scaled("splitDock", AT(a.splitDock), 1, 0, 1, 0, false)),
-        shared(scaled("splitBot2", AT(a.splitBot2), 1, 0, 1, 0, false)),
-        shared(text("modeGroupsOpen", AT(a.modeGroupsOpen))),
+        shared(scaled("splitBottom", AT(a.splitBottom), 1, 0, 1, 0, false)),
         shared(text("modeHidden", AT(a.modeHidden))), shared(text("modeHiddenGroups", AT(a.modeHiddenGroups))), shared(text("modeFavs", AT(a.modeFavs))),
         shared(text("modeRecent", AT(a.modeRecent))),
         shared(flagB("modeFavsOnly", AT(a.modeFavsOnly), false)),
-        shared(num("uiVariant", AT(a.uiVariant), 0, 0, 7, true)),
         shared(numFix("dtmbBw", AT(a.dtmbBwMhz), 8, fixDtmbBw)),
         shared(numFix("isdbtBw", AT(a.isdbtBwMhz), 0, fixIsdbtBw)),
         shared(flagI("atvFm", AT(a.atvFm), false)),
@@ -174,7 +172,7 @@ const std::vector<PrefKey>& keyTable() {
         shared(text("synthMediaPath", AT(a.tune.synth.mediaPath))),
         shared(text("synthMediaAudio", AT(a.tune.synth.mediaAudio))),
         shared(num("atvNbtv", AT(a.atvNbtv), 0, 0, 2, true)),
-        shared(num("atvNbtvLines", AT(a.atvNbtvLines), 32, 24, 240, true)),
+        shared(num("atvNbtvLines", AT(a.atvNbtvLines), 32, 24, 300, true)),
         shared(scaled("atvNbtvFps", AT(a.atvNbtvFps), 10, 125, 1, 60, true)),
         shared(flagI("mtvOn", AT(a.mtvOn), false)),
         shared(num("mtvMax", AT(a.mtvMax), 0, 0, 8, true)),
@@ -190,10 +188,7 @@ const std::vector<PrefKey>& keyTable() {
         shared(flagI("lightUi", AT(a.lightUi), false)), shared(flagI("highContrast", AT(a.highContrast), false)),
         shared(text("uiLang", AT(a.uiLang))),
         shared(text("bandPlan", AT(a.bandPlan))),
-        shared(num("uiTheme32", AT(a.uiTheme), 3, 0, 7, true)),   // 3.2: Dev A is the default look; an older "uiTheme" is carried over once in loadPrefs
-        shared(flagB("layoutUnified", AT(a.layoutUnified), false, true)), shared(flagB("sideCollapsed", AT(a.sideCollapsed), false, true)),
-        shared(num("uniSide", AT(a.uniSide), 0, 0, 2, true)), shared(text("uniSplit", AT(a.uniSplit))),
-        shared(flagB("fitPanels", AT(a.fitPanels), true, true)), shared(text("panelSizes", AT(a.panelSizes))),
+        shared(text("uniSplit", AT(a.uniSplit))),
         shared(num("audioIq", AT(a.audioIqMode), 0, 0, 3)),
         shared(num("audioChan", AT(a.audioChan), 0, 0, 2)), shared(dbl("audioIfHz", AT(a.audioIfHz), 0)), shared(flagI("audioInvert", AT(a.audioInvert), false)),
         shared(flagI("audioDc", AT(a.audioDc), true)), shared(flagI("audioAfView", AT(a.audioAfView), true)), shared(dbl("audioGainDb", AT(a.audioGainDb), 0)), shared(num("audioRate", AT(a.audioRate), 48000, 8000, 192000)),
@@ -432,8 +427,9 @@ void loadPrefs(App& a) {
     a.recFormat = fixRecFormat((int)d.getI("recFormat", 0));
     a.recSigmf = d.getB("recSigmf", true);
     a.dtmbAuto = d.getB("dtmbAuto", true);
-    a.audioRecFmt = std::max(0, std::min(2, (int)d.getI("audioRecFmt", 0)));
+    a.audioRecFmt = std::max(0, std::min(2, (int)d.getI("audioRecFmt", d.getB("genMp3", false) ? 2 : d.getB("genFlac", false) ? 1 : 0)));
     a.audioRecGate = d.getB("audioRecGate", false); a.audioRecSplit = d.getB("audioRecSplit", false); a.audioRecKeep = d.getB("audioRecKeep", false);
+    dect2::clipmin::setSeconds(d.getD("clipMinSec", 0.0));
     a.monOn = d.getB("monOn", false); a.monDemod = std::max(0, std::min(4, (int)d.getI("monDemod", 4)));
     a.monVol = (float)d.getD("monVol", 1.0); a.monVol2 = (float)d.getD("monVol2", 1.0);
     a.monLatency = std::max(20, std::min(1000, (int)d.getI("monLatency", 100))); a.monYield = d.getB("monYield", true);
@@ -477,10 +473,11 @@ void loadPrefs(App& a) {
     if (a.rxId == 1) loadFeedPrefs(a);   // the feeds are shared by all receivers: RX 1 owns their settings
     a.channels = d.getChannels();
     tvHdLoad(a);
-    if (!d.has("uiTheme32") && d.has("uiTheme")) {   // 3.2: the old key defaulted to Classic (1), so 1 means "never changed" and moves to Dev A; any other choice is kept
-        const int t = (int)d.getI("uiTheme", 1);
-        a.uiTheme = (t >= 0 && t <= 4 && t != 1) ? t : 3;
-        if (t == 1 && !d.getB("lookNoticeDone", false)) a.lookNotice = true;   // not a new install: tell them once
+    if (!a.file.path.empty()) {   // only the path is stored: without this a restored .cs16 / .cf32 was read as cs8 (#841)
+        const IqFileInfo i = iqFileSettings(a.file.path);
+        a.file.path = i.dataPath; a.file.format = i.format; a.file.bigEndian = i.bigEndian;
+        a.file.offsetBytes = i.offsetBytes; a.file.endBytes = i.endBytes;
+        if (i.sampleRate > 0) a.file.sampleRate = i.sampleRate;
     }
 }
 
@@ -543,5 +540,6 @@ void savePrefs(const App& a) {
     tvHdSave(a);
     saveWiresharkPrefs(a);
     saveFeedPrefs(a);
+    if (a.touchNarrow) d.setI("touchUi", 0);   // 5.2: the narrow-window touch interface is not the user's choice: the next start opens as before
     d.flush();
 }

@@ -57,25 +57,23 @@ SHOTS=(
   "d-map|--map"
   "d-passes|--passes"
   "d-images|--images"
-  "d-scanner|--scanner"
-  "d-tour|--tour 0"
-  "d-reclib|--reclib"
   "d-packs|--packs"
   "d-picker|--picker"
-  "d-star|--star"
-  "d-wizard|--tour"
   "d-setupwiz|--open setup"
   "w-backup|--open backup"
   "w-plugins|--open plugins"
-  "w-station|--open station"
   "w-wireshark|--open wireshark"
   "w-datasets|--open datasets"
   "w-recmgr|--open recmgr"
+  "w-trigger|--open trigger"
+  "w-scanalerts|--open scanAlerts"
+  "w-images|--open gallery"
+  "w-ssbconv|--open ssbConv"
+  "w-packs|--open packs"
+  "d-scan|--scanner"
   "w-scheduler|--open scheduler"
   "w-freq|--open freq"
   "w-heard|--open heard"
-  "w-insight|--open insight"
-  "w-doctor|--open doctor"
   "w-feeds|--open feeds"
   "w-echolink|--open echolink"
   "w-swarm|--open swarm"
@@ -91,7 +89,6 @@ SHOTS=(
   "w-antd|--open antd"
   "w-rotator|--open rotator"
   "w-satnogs|--open satnogs"
-  "w-sweep|--open sweep"
   "w-df|--open df"
   "w-rfi|--open rfi"
   "w-passiveradar|--open passiveRadar"
@@ -100,7 +97,6 @@ SHOTS=(
   "w-hardware|--open hardware"
   "w-voicecodecs|--open voiceCodecs"
   "w-voicekeys|--open voiceKeys"
-  "w-lessons|--open lessons"
   "w-modevis|--open modeVis"
   "w-setup|--open setup"
   "w-hamlibadd|--open hamlibAdd"
@@ -127,18 +123,14 @@ SHOTS=(
   "x-light-ft8|--light --pick FT8"
   "x-light-modes|--light --pick ACARS"
   "x-specdemo|--specdemo --pick FM"
-  "s-studio-fm|--pick FM"
-  "s-studio-adsb|--pick ADS-B"
-  "s-studio-settings|--settings"
 )
-[ "$SET" = quick ] && SHOTS=("${SHOTS[@]:0:17}" "${SHOTS[@]:27:3}" "d-settings|--settings" "x-light-dvb|--light --pick DVB" "m-fm|--pick FM" "s-studio-fm|--pick FM" "s-studio-adsb|--pick ADS-B")
+[ "$SET" = quick ] && SHOTS=("${SHOTS[@]:0:17}" "${SHOTS[@]:27:3}" "d-settings|--settings" "x-light-dvb|--light --pick DVB" "m-fm|--pick FM")
 
 shoot() {   # name, args string
   local name=$1 args=$2 home png
   home=$(mktemp -d); png="$OUT/shots/$name.png"
   # "keep full drawing" answered, so the software-OpenGL hint does not cover the bottom right of every shot
   mkdir -p "$home/.config/onair"; echo "lowPowerDraw=2" > "$home/.config/onair/settings.conf"
-  case $name in s-*) echo "uiTheme=5" >> "$home/.config/onair/settings.conf" ;; esac   # s-*: the Studio palette
   # "env:K=V " first in the arguments sets that variable for this shot only
   local -a envs=()
   while [[ $args == env:* ]]; do envs+=("${args%% *}"); envs[-1]=${envs[-1]#env:}; args=${args#* }; done

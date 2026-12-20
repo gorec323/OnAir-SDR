@@ -35,6 +35,8 @@ class OnAirCore internal constructor() {
 
     fun stop() = OnAirNative.nativeStop()
     fun running(): Boolean = OnAirNative.nativeRunning()
+    /** Fewer spectrum and telemetry updates in power saving ([saving]) and with the screen off ([hidden]). */
+    fun setPower(saving: Boolean, hidden: Boolean) = OnAirNative.nativeSetPower(saving, hidden)
     fun note(): String = OnAirNative.nativeNote()
     fun retune(hz: Double) = OnAirNative.nativeRetune(hz)
     fun setGain(db: Double, agc: Boolean) = OnAirNative.nativeSetGain(db, agc)
@@ -75,6 +77,15 @@ class OnAirCore internal constructor() {
     fun cdrListen(serviceId: Int) = OnAirNative.nativeCdrListen(serviceId)
     /** DRM (#645): the newest slide show picture when it is newer than [lastSeq], else null. */
     fun drmSlide(lastSeq: Long): DrmSlide? = DrmSlide.parse(OnAirNative.nativeDrmSlide(lastSeq))
+    fun drmEpg(lastLogoHash: Long): DrmEpg? = DrmEpg.parse(OnAirNative.nativeDrmEpg(lastLogoHash))
+    /** DRM services of the multiplex (#795 #516). */
+    fun drmServices(): List<DrmSvc> = DrmSvc.parse(OnAirNative.nativeDrmServices())
+    /** The DRM alarm or announcement line, empty when there is none. */
+    fun drmAlert(): String = OnAirNative.nativeDrmAlert()
+    /** #904: the text message of the playing service, empty when none. */
+    fun drmText(): String = OnAirNative.nativeDrmText()
+    /** Which DRM audio service plays (short id 0..3). */
+    fun drmSelect(shortId: Int) = OnAirNative.nativeDrmSelect(shortId)
     /** DRM (#645): one Journaline page ([objectId] < 0: the root); null when it has not arrived. */
     fun drmJournaline(objectId: Int): JlPage? = JlPage.parse(OnAirNative.nativeDrmJournaline(objectId))
     /** Points the core at the app's codecs folder ("" keeps the one set before) and looks for the DRA+ add-on again. */
@@ -100,6 +111,18 @@ data class RecStats(val active: Boolean, val seconds: Double, val bytes: Long, v
             val p = s.split('\t')
             if (p.size < 7) return idle
             return RecStats(p[0] == "1", p[1].toDoubleOrNull() ?: 0.0, p[2].toLongOrNull() ?: 0L, p[3].toLongOrNull() ?: 0L, p[4] == "1", p[5], p[6])
+        }
+    }
+}
+
+/** One service of a DRM multiplex: [id] is the short id the core selects by. */
+class DrmSvc(val id: Int, val audio: Boolean, val label: String, val codec: String) {
+    companion object {
+        /** Lines "shortId TAB audio TAB label TAB codec" of native/src/jni_onair.cpp nativeDrmServices; bad lines are skipped. */
+        fun parse(s: String): List<DrmSvc> = s.lines().mapNotNull { l ->
+            val f = l.split('\t')
+            val id = f.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+            if (f.size < 3) null else DrmSvc(id, f[1] == "1", f[2], f.getOrElse(3) { "" })
         }
     }
 }

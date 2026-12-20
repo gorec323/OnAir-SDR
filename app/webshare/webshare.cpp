@@ -8,6 +8,7 @@
 // Nothing here waits on the UI thread: every file wait, process start and network request runs in a job thread with a time limit and a cancel flag, the
 // window only reads the state those jobs leave behind. Everything runs as child programs with logs under <data>/webshare/, so closing OnAir ends the sharing.
 // Docs: docs/ONAIR-WEB-SHARING.md and docs/ONAIR-WEB.md.
+#include "dect2/common/incognito.h"
 #include "webshare.h"
 #include "webshare_core.h"
 #include "qr.h"
@@ -97,7 +98,7 @@ std::string slurp(const fs::path& p, size_t maxBytes = 1 << 20) {
 void writeFile(const fs::path& p, const std::string& text, bool secret) {
     std::error_code ec;
     {
-        std::ofstream f(p, std::ios::trunc | std::ios::binary);
+        dect2::SaveStream f(p, std::ios::trunc | std::ios::binary);
         f << text;
     }
     if (secret) fs::permissions(p, fs::perms::owner_read | fs::perms::owner_write, ec);
@@ -194,7 +195,7 @@ void endLeftovers() {
         if (!now.empty() && now.find(nm) != std::string::npos) { plat::stopChild(p); for (int i = 0; i < 30 && plat::childAlive(p); i++) std::this_thread::sleep_for(std::chrono::milliseconds(100)); if (plat::childAlive(p)) plat::killChild(p); }
     }
     std::error_code ec;
-    fs::remove(pf, ec);
+    dect2::saveRemove(pf, ec);
 }
 void notePids() {
     std::ostringstream o;
@@ -225,7 +226,7 @@ std::string curlPostJson(const std::string& url, const std::string& json, const 
     std::atomic<bool> never{false};
     const int rc = dect2::curlRun(a, &out, never);
     std::error_code ec;
-    fs::remove(body, ec);
+    dect2::saveRemove(body, ec);
     *status = (rc == 0 && out.compare(0, 5, "HTTP/") == 0) ? atoi(out.c_str() + 9) : 0;
     const size_t b = out.find("\r\n\r\n");
     return b == std::string::npos ? std::string() : out.substr(b + 4);
@@ -302,7 +303,7 @@ bool startServer(const ShareSettings& S, const Plan& plan, std::string& err) {
     std::string e;
     const long pid = plat::spawnChild(serverBinary(), {"--config", (dir() / "server.conf").string(), "--web", "--web-port", std::to_string(g.port), "--port", std::to_string(g.apiPort)},
                                       (dir() / "server.log").string(), e);
-    if (!pid) { err = e + ": onair-server is part of the OnAir package; it was not found beside the program (" + serverBinary() + ")"; return false; }
+    if (!pid) { err = e + ": onair-server is part of the OnAir SDR package; it was not found beside the program (" + serverBinary() + ")"; return false; }
     g.serverPid = pid;
     notePids();
     { std::lock_guard<std::mutex> l(g.m); g.appliedConf = conf; }
@@ -323,13 +324,13 @@ void shareWorker(ShareSettings S, RigCaps rig, Plan plan) {
     g.cancel = false;
     auto bail = [](const std::string& why, const std::string& adv) { fail(why, adv); endChild(g.tunnelPid); endChild(g.dirPid); endChild(g.serverPid); g.shareRunning = false; };
     { std::lock_guard<std::mutex> l(g.m); g.url.clear(); g.error.clear(); g.advice.clear(); g.stats = ShareStats{}; g.publicState = -1; g.publicNote.clear(); g.applyNote.clear(); g.relay = RelayView{}; g.relayFallback = false; g.users.clear(); g.bans.clear(); g.inviteNote.clear(); g.inviteLinkText.clear(); }
-    { std::error_code ec; fs::remove(dir() / "web_relay_status.json", ec); }
+    { std::error_code ec; dect2::saveRemove(dir() / "web_relay_status.json", ec); }
     g.phase = Phase::Starting;
     setStage(tr("Cleaning up an earlier run ..."));
     endLeftovers();
     if (S.port > 0) {
         g.port = freeLocalPort(S.port) == S.port ? S.port : 0;
-        if (!g.port) { bail(tr("The port you chose is already in use."), tr("Another program (or another copy of OnAir) uses it. Choose another port under Advanced > Server settings, or set it to 0 for automatic.")); return; }
+        if (!g.port) { bail(tr("The port you chose is already in use."), tr("Another program (or another copy of OnAir SDR) uses it. Choose another port under Advanced > Server settings, or set it to 0 for automatic.")); return; }
     } else g.port = freeLocalPort(8073);
     g.apiPort = freeLocalPort((g.port ? g.port : 8073) + 1 > 8765 ? (g.port ? g.port : 8073) + 1 : 8765);
     if (!g.port || !g.apiPort) { bail(tr("No free port on this computer."), tr("Close the programs that use ports 8073 to 8112, or restart the computer, and try again.")); return; }
@@ -337,7 +338,7 @@ void shareWorker(ShareSettings S, RigCaps rig, Plan plan) {
     writeAdminHeader();
     setStage(tr("Opening the radio and starting the web server ..."));
     std::string err;
-    if (!startServer(S, plan, err)) { bail(tr("The web server program is missing."), err + "  " + tr("Reinstall OnAir: the server program is part of the package.")); return; }
+    if (!startServer(S, plan, err)) { bail(tr("The web server program is missing."), err + "  " + tr("Reinstall OnAir SDR: the server program is part of the package.")); return; }
     if (!waitForServer(g.serverPid, 30, err)) {
         if (!g.cancel) bail(tr("The web server did not start."), err + "  " + tr("Is the radio used by another program? Close it, or choose another radio on the Radio tab."));
         else g.shareRunning = false;
@@ -369,7 +370,7 @@ void shareWorker(ShareSettings S, RigCaps rig, Plan plan) {
             const std::string why = rv.message.empty() ? lastLines(slurp(dir() / "server.log", 8192), 2) : rv.message;
             const std::string adv = rv.advice.empty() ? std::string(tr("Check the internet connection.")) : rv.advice;
             if (!findHelper().empty()) {   // the Cloudflare helper is there: it carries the link until the relay answers (the server keeps trying)
-                { std::lock_guard<std::mutex> l(g.m); g.relayFallback = true; g.applyNote = std::string(tr("The OnAir relay did not answer, so a Cloudflare tunnel is used for now. The link switches to the relay by itself when it answers.")) + " [" + why + "]"; }
+                { std::lock_guard<std::mutex> l(g.m); g.relayFallback = true; g.applyNote = std::string(tr("The OnAir SDR relay did not answer, so a Cloudflare tunnel is used for now. The link switches to the relay by itself when it answers.")) + " [" + why + "]"; }
                 mode = "tunnel";
             } else if (autoLink) {   // one button must keep working: ask once for the free helper, then this worker runs again from the start
                 endChild(g.serverPid); endChild(g.dirPid);
@@ -377,7 +378,7 @@ void shareWorker(ShareSettings S, RigCaps rig, Plan plan) {
                 g.phase = Phase::NeedHelper;
                 g.shareRunning = false;
                 return;
-            } else { bail(tr("The OnAir relay did not answer."), adv + "  [" + why + "]  " + tr("You can also choose the Cloudflare tunnel under Advanced > Access and listing > How listeners reach you.")); return; }
+            } else { bail(tr("The OnAir SDR relay did not answer."), adv + "  [" + why + "]  " + tr("You can also choose the Cloudflare tunnel under Advanced > Access and listing > How listeners reach you.")); return; }
         } else {
             setStage(tr("Waiting until the public address answers ..."));
             bool up = false;
@@ -516,8 +517,8 @@ void stopWorker() {
     endChild(g.tunnelPid);
     endChild(g.serverPid);
     std::error_code ec;
-    fs::remove(dir() / "pids.txt", ec);
-    fs::remove(dir() / "admin.hdr", ec);
+    dect2::saveRemove(dir() / "pids.txt", ec);
+    dect2::saveRemove(dir() / "admin.hdr", ec);
     {
         std::lock_guard<std::mutex> l(g.m);
         g.url.clear(); g.stage.clear(); g.stats = ShareStats{}; g.publicState = -1;
@@ -560,7 +561,7 @@ void downloadWorker(ShareSettings S, RigCaps rig, Plan plan) {
     const long tp = plat::spawnChild("/usr/bin/tar", {"-xzf", dst.string(), "-C", dir().string()}, (dir() / "untar.log").string(), err);
     for (int i = 0; i < 300 && tp && plat::childAlive(tp); i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     std::error_code ec;
-    fs::remove(dst, ec);
+    dect2::saveRemove(dst, ec);
 #endif
 #ifndef _WIN32
     std::error_code ec2;
@@ -598,7 +599,7 @@ void previewWorker(ShareSettings S, Plan plan, std::string url) {
 void listWorker(ShareSettings S, Plan plan, std::string url, std::string ack) {
     endChild(g.dirPid);
     std::error_code ec;
-    fs::remove(dir() / "web_directory_status.json", ec);
+    dect2::saveRemove(dir() / "web_directory_status.json", ec);
     writeFile(dir() / "directory.conf", buildDirectoryConf(S, plan, g.port, url, ack, (dir() / "web_directory.key").string()), true);
     std::string err;
     const long pid = plat::spawnChild(serverBinary(), {"--config", (dir() / "directory.conf").string(), "--directory-run"}, (dir() / "directory.log").string(), err);
@@ -622,7 +623,7 @@ void removeWorker(ShareSettings S, Plan plan, std::string url) {
     if (pid && plat::childAlive(pid)) plat::killChild(pid);
     const std::string out = slurp(log, 4096);
     std::error_code ec;
-    fs::remove(dir() / "web_directory_status.json", ec);
+    dect2::saveRemove(dir() / "web_directory_status.json", ec);
     std::lock_guard<std::mutex> l(g.m);
     g.s2 = Step2State{};
     g.s2Sig.clear();
@@ -760,10 +761,10 @@ void setupDemo(const char* mode) {
     }
     if (m == "error") {
         g.s2.s = Step2::ListFailed;
-        g.s2.problem = Problem{"resolving", "The directory cannot find your public address in DNS yet.", "A new tunnel address can take up to a minute to appear. OnAir keeps trying by itself; if it still fails after 5 minutes, stop sharing and share again.", true};
+        g.s2.problem = Problem{"resolving", "The directory cannot find your public address in DNS yet.", "A new tunnel address can take up to a minute to appear. OnAir SDR keeps trying by itself; if it still fails after 5 minutes, stop sharing and share again.", true};
         g.s2.fails = 3;
         TestStep a; a.step = "directory"; a.ok = true; a.ms = 184; a.message = "The directory web.on-air.dev answers (184 ms).";
-        TestStep b; b.step = "local"; b.ok = true; b.ms = 6; b.message = "The OnAir web server on this computer answers.";
+        TestStep b; b.step = "local"; b.ok = true; b.ms = 6; b.message = "The OnAir SDR web server on this computer answers.";
         TestStep c; c.step = "public"; c.ok = false; c.ms = 12004; c.message = "Your public address https://quiet-river-lamp-7.trycloudflare.com/ does not answer (timeout).";
         c.advice = "If you use the built-in tunnel: stop sharing and share again to get a fresh address. If you use your own address: your router or firewall blocks the port. Use the built-in tunnel, UPnP, or forward the port by hand (docs/ONAIR-WEB.md, 'Port forwarding').";
         g.test = {a, b, c};
@@ -840,7 +841,7 @@ std::string currentUrl() { std::lock_guard<std::mutex> l(g.m); return g.url; }
 
 // The sentence above the big button: what pressing it will do
 std::string easyText(const ShareSettings& S, const RigCaps& rig, const Plan& plan) {
-    const char* via = S.link == "auto" ? tr("with a public link (no router settings needed)") : S.link == "relay" ? tr("through the OnAir relay (no router settings needed)") : S.link == "tunnel" ? tr("through a Cloudflare tunnel") : S.link == "own" ? tr("at your own address") : tr("on this network only");
+    const char* via = S.link == "auto" ? tr("with a public link (no router settings needed)") : S.link == "relay" ? tr("through the OnAir SDR relay (no router settings needed)") : S.link == "tunnel" ? tr("through a Cloudflare tunnel") : S.link == "own" ? tr("at your own address") : tr("on this network only");
     const char* who = S.inviteOnly ? tr("invite links only") : !S.accessPassword ? tr("open to anyone with the link") : tr("with a password");
     char b[700];
     snprintf(b, sizeof b, tr("Will share: %s, %s MHz, up to %d listeners, %s, %s."), rig.name.empty() ? tr("no radio found") : rig.name.c_str(), rangeSpecMHz(plan.loHz, plan.hiHz).c_str(), S.maxUsers, via, who);
@@ -911,7 +912,7 @@ void tabRadio(App& a, const std::vector<RigCaps>& rigs, const RigCaps& rig, cons
     }
     ImGui::SameLine();
     if (ImGui::Button(tr("Refresh##wsRefresh"))) { if (!g.demo) refreshDevices(a); }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Look for radios again (a radio that is in use by OnAir's own receiver is listed as it was)."));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Look for radios again (a radio that is in use by OnAir SDR's own receiver is listed as it was)."));
     ImGui::TextDisabled("%s", capsLine(rig).c_str());
     if (!S.rig.empty() && std::none_of(rigs.begin(), rigs.end(), [&](const RigCaps& r) { return r.name == S.rig; })) wrapped(warnCol(), tr("The radio you chose is not connected. Plug it in and press Refresh, or choose another one."));
     ImGui::Spacing();
@@ -938,7 +939,7 @@ void tabRadio(App& a, const std::vector<RigCaps>& rigs, const RigCaps& rig, cons
         if (!S.rateAuto) { ImGui::SameLine(); double r = S.rateMsps > 0 ? S.rateMsps : plan.rateHz / 1e6; ImGui::SetNextItemWidth(100 * gUi); if (ImGui::InputDouble("Msps##wsRate", &r, 0.5, 2, "%.3f") && r > 0) { S.rateMsps = r; markDirty(); } }
         if (ImGui::Checkbox(tr("Set the gain myself"), &S.gainManual)) markDirty();
         if (S.gainManual) { ImGui::SameLine(); ImGui::SetNextItemWidth(120 * gUi); float gdb = (float)S.gainDb; if (ImGui::SliderFloat("dB##wsGain", &gdb, 0, 80, "%.0f")) { S.gainDb = gdb; markDirty(); } }
-        else ImGui::TextDisabled("%s", tr("Gain: OnAir's default for the radio."));
+        else ImGui::TextDisabled("%s", tr("Gain: OnAir SDR's default for the radio."));
         ImGui::TreePop();
     }
     if (running) ImGui::EndDisabled();
@@ -1083,14 +1084,14 @@ void tabAccess(App& a, const Plan& plan, bool running) {
     ImGui::SeparatorText(tr("Transmit from the web"));
     if (ImGui::Checkbox(tr("Allow web listeners to send transmit requests"), &S.allowTx)) markDirty();
     if (S.allowTx) wrapped(warnCol(), tr("Warning: anyone who can reach this page could key your transmitter. Use a password or invite links and stay within your licence and the law; you are responsible for what is sent."));
-    ImGui::TextDisabled("%s", tr("Off by default. OnAir's web page has no transmit button yet, so this only matters for a program built to use it."));
+    ImGui::TextDisabled("%s", tr("Off by default. OnAir SDR's web page has no transmit button yet, so this only matters for a program built to use it."));
     ImGui::SeparatorText(tr("Station"));
     textField(tr("Antenna (shown to listeners, optional)"), "##wsAntenna", S.antenna, 60, 260);
     if (ImGui::TreeNode(trw("Advanced: how listeners reach you"))) {
         if (running) ImGui::BeginDisabled();
         int mode = S.link == "own" ? 2 : S.link == "lan" ? 3 : S.link == "tunnel" ? 1 : S.link == "relay" ? 4 : 0;
-        if (ImGui::RadioButton(tr("Automatic (recommended: the OnAir relay when it answers, otherwise a free Cloudflare tunnel)"), mode == 0)) { S.link = "auto"; markDirty(); }
-        if (ImGui::RadioButton(tr("OnAir relay only (a stable link, no open ports)"), mode == 4)) { S.link = "relay"; markDirty(); }
+        if (ImGui::RadioButton(tr("Automatic (recommended: the OnAir SDR relay when it answers, otherwise a free Cloudflare tunnel)"), mode == 0)) { S.link = "auto"; markDirty(); }
+        if (ImGui::RadioButton(tr("OnAir SDR relay only (a stable link, no open ports)"), mode == 4)) { S.link = "relay"; markDirty(); }
         if (ImGui::RadioButton(tr("Free Cloudflare tunnel (needs a small helper program, downloaded once)"), mode == 1)) { S.link = "tunnel"; markDirty(); }
         if (ImGui::RadioButton(tr("My own https address (a reverse proxy on this computer, for example Caddy or nginx)"), mode == 2)) { S.link = "own"; markDirty(); }
         if (S.link == "own") {
@@ -1118,7 +1119,7 @@ void tabAccess(App& a, const Plan& plan, bool running) {
     textField(tr("Radio shown in the list (optional)"), "##wsRadioLabel", S.radioLabel, 48, 260, plan.device.c_str());
     textField(tr("Contact (optional, shown publicly)"), "##wsContact", S.contact, 80, 260);
     if (ImGui::Checkbox(tr("Let the directory check once an hour that my server answers"), &S.reach)) markDirty();
-    if (ImGui::Checkbox(tr("Share automatically when OnAir starts"), &S.autostart)) markDirty();
+    if (ImGui::Checkbox(tr("Share automatically when OnAir SDR starts"), &S.autostart)) markDirty();
 
     ImGui::Spacing();
     testBlock(S, plan, url, !url.empty() && g.phase == Phase::Sharing);
@@ -1290,13 +1291,13 @@ void statusBlock(App& a, const std::vector<RigCaps>& rigs, const RigCaps& rig, c
     } else ImGui::TextDisabled("%s", tr("Waiting for the first numbers ..."));
     if (!rv.state.empty() && S.link == "relay") {
         const ImVec4 col = rv.state == "online" ? okCol() : rv.state == "failed" ? badCol() : warnCol();
-        if (rv.state == "online") ImGui::TextColored(col, "%s", tr("Connected to the OnAir relay."));
-        else if (rv.state == "connecting") ImGui::TextColored(col, "%s", tr("Connecting to the OnAir relay ..."));
+        if (rv.state == "online") ImGui::TextColored(col, "%s", tr("Connected to the OnAir SDR relay."));
+        else if (rv.state == "connecting") ImGui::TextColored(col, "%s", tr("Connecting to the OnAir SDR relay ..."));
         else if (rv.state == "retrying") ImGui::TextColored(col, tr("The relay link dropped (%s). Trying again in %d s."), rv.message.c_str(), (int)rv.retryIn);
-        else if (rv.state == "failed") ImGui::TextColored(col, tr("The OnAir relay refuses or cannot be reached: %s"), rv.message.c_str());
+        else if (rv.state == "failed") ImGui::TextColored(col, tr("The OnAir SDR relay refuses or cannot be reached: %s"), rv.message.c_str());
         if (!rv.advice.empty() && rv.state != "online") { ImGui::Indent(12 * gUi); ImGui::TextWrapped("%s %s", tr("What to do:"), rv.advice.c_str()); ImGui::Unindent(12 * gUi); }
     }
-    if (fallback) ImGui::TextDisabled("%s", tr("This is a temporary Cloudflare link (it changes when you share again). OnAir switches to the OnAir relay by itself when it answers."));
+    if (fallback) ImGui::TextDisabled("%s", tr("This is a temporary Cloudflare link (it changes when you share again). OnAir SDR switches to the OnAir SDR relay by itself when it answers."));
     if (pub == 1) ImGui::TextColored(okCol(), "%s", tr("The public address answers."));
     else if (pub == 0) { wrapped(warnCol(), publicNote.empty() ? tr("The public address does not answer.") : publicNote); }
     else if (!publicNote.empty()) ImGui::TextDisabled("%s", publicNote.c_str());
@@ -1304,7 +1305,7 @@ void statusBlock(App& a, const std::vector<RigCaps>& rigs, const RigCaps& rig, c
     ImGui::SeparatorText(tr("Public listing"));
     listingControls(S, plan, url, !url.empty());
     // listeners: who is on, with kick and block
-    if (ImGui::CollapsingHeader(trw("Listeners and invites"), ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (typo::collapsingHeader(trw("Listeners and invites"), ImGuiTreeNodeFlags_DefaultOpen)) {
         if (users.empty()) ImGui::TextDisabled("%s", tr("Nobody is listening right now."));
         for (const auto& u : users) {
             ImGui::PushID(u.id);
@@ -1393,7 +1394,7 @@ void tickState(const std::vector<RigCaps>& rigs, const RigCaps& rig, const Plan&
             if (g.relayFallback && rv.state == "online" && !rv.url.empty()) {
                 g.url = rv.url;
                 g.relayFallback = false;
-                g.applyNote = tr("The link now goes through the OnAir relay. The earlier Cloudflare address no longer works.");
+                g.applyNote = tr("The link now goes through the OnAir SDR relay. The earlier Cloudflare address no longer works.");
                 if (listsOnShare(g.S)) g.autoListStart = true;   // the listing follows: the relay address stays the same on every share
                 g.publicState = -1;
                 const long tp = g.tunnelPid.exchange(0);
@@ -1469,7 +1470,7 @@ void stopAll() {
     }
     for (auto* p : {&g.dirPid, &g.tunnelPid, &g.serverPid}) { const long pid = p->exchange(0); if (pid > 0) plat::stopChild(pid); }
     std::error_code ec;
-    fs::remove(dir() / "pids.txt", ec);
+    dect2::saveRemove(dir() / "pids.txt", ec);
     g.phase = Phase::Idle;
 }
 
@@ -1495,8 +1496,8 @@ void drawPopups(App& a) {
     // the helper download consent (a modal, as before)
     if (g.phase == Phase::NeedHelper) ImGui::OpenPopup("##wsHelper");
     if (ImGui::BeginPopupModal("##wsHelper", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextWrapped("%s", tr("To give your radio a public link right now OnAir needs a small free helper program, cloudflared by Cloudflare (no account needed)."));
-        ImGui::TextWrapped("%s", tr("It will be downloaded once from github.com/cloudflare/cloudflared into OnAir's folder (about 30 MB). While you share, traffic to your page goes through Cloudflare."));
+        ImGui::TextWrapped("%s", tr("To give your radio a public link right now OnAir SDR needs a small free helper program, cloudflared by Cloudflare (no account needed)."));
+        ImGui::TextWrapped("%s", tr("It will be downloaded once from github.com/cloudflare/cloudflared into OnAir SDR's folder (about 30 MB). While you share, traffic to your page goes through Cloudflare."));
         if (ImGui::Button(tr("Download and continue"))) {
             ImGui::CloseCurrentPopup();
             const std::vector<RigCaps> rigs = shareableRigs(a.devices);
@@ -1532,7 +1533,7 @@ void drawPopups(App& a) {
         statusBlock(a, rigs, rig, plan);
         ImGui::Separator();
         const bool running = g.phase == Phase::Sharing || g.phase == Phase::Starting || g.phase == Phase::Downloading || g.phase == Phase::Stopping;
-        if (ImGui::CollapsingHeader(trw("Advanced"), g.demo ? ImGuiTreeNodeFlags_DefaultOpen : 0) && ImGui::BeginTabBar("##wsTabs")) {
+        if (typo::collapsingHeader(trw("Advanced"), g.demo ? ImGuiTreeNodeFlags_DefaultOpen : 0) && ImGui::BeginTabBar("##wsTabs")) {
             if (ImGui::BeginTabItem(trw("Radio and range"), nullptr, g.tab == 0 ? ImGuiTabItemFlags_SetSelected : 0)) { if (ImGui::IsItemVisible()) {} tabRadio(a, rigs, rig, plan, running); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem(trw("Decoders and limits"), nullptr, g.tab == 1 ? ImGuiTabItemFlags_SetSelected : 0)) { tabDecoders(plan); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem(trw("Access and listing"), nullptr, g.tab == 2 ? ImGuiTabItemFlags_SetSelected : 0)) { tabAccess(a, plan, running); ImGui::EndTabItem(); }

@@ -16,6 +16,7 @@
 // in any list is listed with the reason, and can optionally be shared (the issue form of the repository, the user types where it stands).
 // Another list (an export of heard transmitters with the positions filled in, a regional list) can be imported into the own file; the
 // format is in docs/dab-transmitters.md, the parsing in dab_txlist.h.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "app.h"
 #include "../adsb/adsb_map.h"
@@ -38,6 +39,7 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include "dect2/common/version.h"
 
 namespace {
 
@@ -178,8 +180,8 @@ void importList(const std::string& path) {
     std::error_code ec;
     std::filesystem::create_directories(u8(S.ownFile).parent_path(), ec);
     const std::string tmp = S.ownFile + ".part";
-    { std::ofstream o(u8(tmp), std::ios::binary); o << merged; if (!o) { S.importMsg = "could not write " + S.ownFile; return; } }
-    std::filesystem::rename(u8(tmp), u8(S.ownFile), ec);
+    { dect2::SaveStream o(u8(tmp), std::ios::binary); o << merged; if (!o) { S.importMsg = "could not write " + S.ownFile; return; } }
+    dect2::saveRename(u8(tmp), u8(S.ownFile), ec);
     if (ec) { S.importMsg = "could not write " + S.ownFile + ": " + ec.message(); return; }
     char b[200];
     snprintf(b, sizeof b, "imported %d new and %d updated transmitter(s) into your own list", st.added, st.replaced);
@@ -244,11 +246,11 @@ void startDownload(const std::string& cc) {
         const std::string tmp = sharedFile(job->country) + ".part";
         const bool ok = plat::fetchUrl(repoUrl() + "/dab-tii/" + job->country + ".csv", tmp, "OnAir/" ONAIR_VERSION);
         std::error_code ec;
-        if (ok) { std::filesystem::rename(u8(tmp), u8(sharedFile(job->country)), ec); job->state = ec ? 3 : 1; return; }
-        std::filesystem::remove(u8(tmp), ec);
+        if (ok) { dect2::saveRename(u8(tmp), u8(sharedFile(job->country)), ec); job->state = ec ? 3 : 1; return; }
+        dect2::saveRemove(u8(tmp), ec);
         const std::string probe = plat::cacheDir() + "/dab-tii-probe.part";
         const bool reach = plat::fetchUrl(repoUrl() + "/README.md", probe, "OnAir/" ONAIR_VERSION);
-        std::filesystem::remove(u8(probe), ec);
+        dect2::saveRemove(u8(probe), ec);
         job->state = reach ? 2 : 3;
     }).detach();
 }
@@ -406,11 +408,11 @@ void helpPopup() {
         "1. The shared list (OnAir-channels, public domain): filled by users. It is downloaded for the country set below and for the country of "
         "every ensemble heard. A country nobody has shared a transmitter for has no list yet.\n\n"
         "2. qt-dab's list: if you use qt-dab, its file .txdata.tii in your home folder (or helpers/tiiFile.zip from the qt-dab repository, unzipped) "
-        "can be used with \"import list...\" or the button OnAir shows when it finds the file. It holds FMLIST's data, which is for personal use: "
-        "OnAir reads it where it is, does not copy, export or share it, and does not ship it.\n\n"
+        "can be used with \"import list...\" or the button OnAir SDR shows when it finds the file. It holds FMLIST's data, which is for personal use: "
+        "OnAir SDR reads it where it is, does not copy, export or share it, and does not ship it.\n\n"
         "3. Your own file (dab-transmitters.csv, \"open folder\"): CSV, columns eid,main,sub,lat,lon,site,power_kw,channel_mhz. \"export heard\" "
         "writes every transmitter heard in these columns: fill in the positions you know and \"import list...\" it back.\n\n"
-        "OnAir does not ship a list for Germany or other countries where no list with a licence that allows it exists (FMLIST, ukwtv.de and "
+        "OnAir SDR does not ship a list for Germany or other countries where no list with a licence that allows it exists (FMLIST, ukwtv.de and "
         "wohnort.org do not allow copying; the Bundesnetzagentur's data has no TII codes). Sharing a transmitter you know (\"share...\") is "
         "optional and makes it work for everyone. See docs/dab-transmitters.md."));
     ImGui::PopTextWrapPos();
@@ -454,7 +456,7 @@ void dabTiiCollect(App& a) {
 // the ensemble and level. Positions from qt-dab's list (not ours to pass on) and approximate ones (a main identifier's reference) are left empty.
 static void exportHeard() {
     const std::string path = plat::dataDir() + "/dab-heard-" + std::to_string((long long)time(nullptr)) + ".csv";
-    std::ofstream o(u8(path));
+    dect2::SaveStream o(u8(path));
     if (!o) { S.exportMsg = "could not write " + path; return; }
     o << "eid,main,sub,lat,lon,site,power_kw,channel_mhz,ensemble,level_db\n";
     int left = 0;
@@ -499,7 +501,7 @@ void dabTransmittersTab(App& a) {
     const double now = ImGui::GetTime();
 
     { ImGui::PushTextWrapPos(0);
-      ImGui::TextDisabled("Every transmitter of a DAB network sends its own identification (TII: MainId / SubId) in the null symbol. OnAir lists every one it hears, on every channel "
+      ImGui::TextDisabled("Every transmitter of a DAB network sends its own identification (TII: MainId / SubId) in the null symbol. OnAir SDR lists every one it hears, on every channel "
                           "(run a band scan to fill the list), and puts them on the map where a transmitter list or the ensemble itself (FIG 0/22) gives the position. Click a marker or a row to tune that ensemble.");
       ImGui::PopTextWrapPos(); }
 
@@ -609,7 +611,7 @@ void dabTransmittersTab(App& a) {
             ImGui::BulletText("%s", tr("qt-dab's transmitter list was found on this computer:"));
             ImGui::SameLine();
             if (ImGui::SmallButton(tr("use it"))) { S.extPath = S.extFound; plat::prefs().setS("dabTiiExternal", S.extPath); load(); S.fitted = false; }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", S.extFound.c_str(), tr("FMLIST's data, for personal use: OnAir reads it where it is and never copies, exports or shares it."));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", S.extFound.c_str(), tr("FMLIST's data, for personal use: OnAir SDR reads it where it is and never copies, exports or shares it."));
         } else if (S.extPath.empty()) ImGui::BulletText("%s", tr("Have a transmitter list (qt-dab's .txdata.tii, or a CSV)? \"import list...\" below."));
         ImGui::BulletText("%s", tr("Know where a transmitter stands? Put it in your own list (\"export heard\", fill in, \"import list...\"), or share it with everyone: \"share...\" on its row (optional)."));
         ImGui::PopTextWrapPos();
@@ -664,7 +666,7 @@ void dabTransmittersTab(App& a) {
                 if (ImGui::SmallButton(tr("share..."))) { auto& P = S.pend; P = State::Pending(); P.want = true; P.eid = h.eid; P.mainId = h.mainId; P.subId = h.subId; P.mhz = h.mhz; }
                 ImGui::EndDisabled();
                 if (demo && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Only transmitters received with a radio can be submitted (the test signal's and recordings' are not real ones).");
-                else if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Optional. If you know where this transmitter stands, share it: OnAir asks for its latitude and longitude,\n"
+                else if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Optional. If you know where this transmitter stands, share it: OnAir SDR asks for its latitude and longitude,\n"
                                                                             "then your browser opens GitHub with everything filled in; press Submit there.\n"
                                                                             "GitHub shows your user name on the issue; the data becomes public domain (CC0)."));
             }
@@ -734,7 +736,7 @@ void dabTransmittersTab(App& a) {
     ImGui::BeginDisabled(S.heard.empty());
     if (ImGui::SmallButton("export heard")) exportHeard();
     ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Save every transmitter heard (all channels) as a CSV file in OnAir's data folder, to share or to add to the list");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Save every transmitter heard (all channels) as a CSV file in OnAir SDR's data folder, to share or to add to the list");
     flowNext(6 * gUi);
     if (ImGui::SmallButton("import list...")) { const std::string p = plat::openFileDialog(); if (!p.empty()) importList(p); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", tr("Add the transmitters of a CSV file to your own list (columns eid,main,sub,lat,lon,site,power_kw,channel_mhz, eid in hex):\n"

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The classic interface's root: drawUI() runs one receiver's per-frame work and draws either the new interface (drawShell2)
-// or the classic layout (top rows, status bar, main tabs, list, constellations), then the floating windows.
-// Split from main.cpp.
+// drawUI() runs one receiver's per-frame work and draws the main window (drawShell2, or the touch shell), then the floating windows.
 #ifdef __linux__
 #include <unistd.h>
 #endif
 #include "app.h"
+#include "window_groups.h"
+#include "../scan/alerts_ui.h"
+#include "ui/input_guard.h"
 #include "ui/ui2_internal.h"
 #include "adsb/adsb_map.h"
 #include "ui/contrast.h"
@@ -26,9 +27,9 @@
 #include <dlfcn.h>
 #endif
 #include "../main_internal.h"
-#include "top_row.h"
 #include "dect2/codec/codec_guard.h"
 #include "input_map.h"
+#include "../ext/extension.h"
 
 bool gIdentifyDev = false;   // --identify
 
@@ -42,6 +43,7 @@ static void tickReceiver(App& a) {
     if (const ModeUi* mu = modeUi(a.family)) if (mu->tick) mu->tick(a);
     syncAdsbReference(a);
     wideSync(a);
+    a.engine.monitor().setMasterVolume(a.volume);
     a.engine.monitor().setMuted(a.muted);   // every frame: the Source panel that configures the monitor is not always drawn
     secondModeTick(a);
     dabScanStep(a);
@@ -67,6 +69,7 @@ static void tickReceiver(App& a) {
     audioCleanupTick(a);
     audioControlTick(a);
     voiceInversionTick(a);
+    recordTick(a);
     voiceKeysTick(a);
     timeMachineTick(a);
     triggerTick(a);
@@ -110,129 +113,10 @@ static void videoOnlyWindow(App& a, ImVec2 disp) {
     ImGui::PopStyleColor();
 }
 
-// the classic interface in TX view: the guided transmit panel fills the window
-static void classicTx(App& a, ImVec2 disp) {
-    (void)disp;
-    standardSwitch(a);
-    ImGui::Separator();
-    txPanel(a);
-    ImGui::End();
-}
-
-void clearAllButtonAt(App& a, bool sameLine);   // update_ui.cpp: Clear all, without its own SameLine
-
-// the classic top rows: the toolbar, source options, the mode selector and the right-aligned buttons
-static void classicTopBar(App& a, ImVec2 disp) {
-    (void)disp;
-    const ImVec2 tb0 = ImGui::GetCursorScreenPos();
-    toolbar(a);
-        if (sourceOptionsOpen(a)) sourceOptions(a);
-    a.tgMin[TgToolbar] = ImVec2(tb0.x - 4, tb0.y - 3); a.tgMax[TgToolbar] = ImVec2(tb0.x + ImGui::GetContentRegionAvail().x + 4, ImGui::GetCursorScreenPos().y);
-    const ImVec2 sw0 = ImGui::GetCursorScreenPos();
-    // the right-hand buttons: laid out by toprow::layout (ui/top_row.h) from the widths they had last frame, never on top of the mode
-    // selector or of each other (a button drawn over another gets no clicks: #139, #424)
-    enum { BRadio, BSupport, BUpdate, BClear, BLang, BServer, BNewUi, BTouch, BTour, BCount };
-    static float sW[BCount] = {};   // each button's width as drawn last frame
-    static float sRowW = 0;         // all of them with their spacing: the mode selector keeps that much room
-    const float sp = ImGui::GetStyle().ItemSpacing.x;
-    ImGui::BeginGroup();
-    modePickerButton(a);   // the Mode Browser (mode_picker.cpp)
-    ImGui::SameLine(0, 6 * gUi);
-    standardSwitch(a, sRowW + 12 * gUi);
-    ImGui::EndGroup();
-    const float winX = ImGui::GetWindowPos().x - ImGui::GetScrollX();
-    const float leftEnd = ImGui::GetItemRectMax().x - winX;
-    const float lineStart = ImGui::GetCursorPosX();                       // the cursor is at the start of the next line
-    const float right = lineStart + ImGui::GetContentRegionAvail().x;
-    const bool radio = a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].isRadio();
-    int nl = 0;
-    const i18n::Language* L = i18n::languages(nl);
-    const char* langName = L[0].name;
-    for (int i = 0; i < nl; i++) if (!strcmp(i18n::current(), L[i].code)) langName = L[i].name;
-    auto est = [&](const char* t) { return ImGui::CalcTextSize(t, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2; };
-    const float guess[BCount] = {est(tr("Radio settings*")), est(tr("Support")), est("v" ONAIR_VERSION), est(tr("Clear all##clearall")), est(langName),
-                                 est(tr("Server")), est(tr("New interface")), est(tr("Touch")), est(tr("Tour"))};
-    std::vector<int> ids;
-    std::vector<float> w;
-    for (int k = 0; k < BCount; k++) { if (k == BRadio && !radio) continue; ids.push_back(k); w.push_back(sW[k] > 0 ? sW[k] : guess[k]); }
-    const std::vector<toprow::Place> pl = toprow::layout(w, leftEnd, lineStart, right, sp, 12 * gUi);
-    float rowW = 0;
-    for (size_t i = 0; i < ids.size(); i++) {
-        if (pl[i].newLine) ImGui::SetCursorPosX(pl[i].x); else ImGui::SameLine(pl[i].x);
-        ImGui::BeginGroup();
-        switch (ids[i]) {
-        case BRadio: radioSettingsUi(a, false); break;
-        case BSupport: supportButton(); break;
-        case BUpdate: updateButton(a); break;
-        case BClear: clearAllButtonAt(a, false); break;
-        case BLang: languageButton(a); break;
-        case BServer: mapSendButton(a); break;
-        case BNewUi:
-            if (ImGui::SmallButton(tr("New interface"))) { a.newUi = true; savePrefs(a); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Try the new interface. You can switch back at any time."));
-            break;
-        case BTouch:
-            if (ImGui::SmallButton(tr("Touch"))) { a.touchUi = true; savePrefs(a); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Switch to the touch interface (big buttons, on-screen keypad). You can switch back at any time."));
-            break;
-        case BTour:
-            if (ImGui::SmallButton(tr("Tour"))) tourStart(a);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Take the guided tour"));
-            break;
-        }
-        ImGui::EndGroup();
-        sW[ids[i]] = ImGui::GetItemRectSize().x;
-        rowW += sW[ids[i]] + (i ? sp : 0);
-    }
-    sRowW = rowW;
-    a.tgMin[TgSwitch] = ImVec2(sw0.x - 2, sw0.y - 2); a.tgMax[TgSwitch] = ImVec2(sw0.x + gSwitchWidth + 20, ImGui::GetCursorScreenPos().y);
-}
-
-// the classic interface in RX view: top rows, status bar, main tabs, the list on the right and the constellations
-static void classicRx(App& a, ImVec2 disp) {
-
-    classicTopBar(a, disp);
-    ImGui::Separator();
-    statusBar(a);
-    ImGui::Separator();
-
-    float logH = (a.atsc3Mode ? 0 : std::min(250.f * gUi, std::max(170.f * gUi, ImGui::GetContentRegionAvail().y * 0.32f))), rightW = 350 * gUi;   // a short window gives the main area more   // ATSC 3.0 has no constellation panels yet
-    float mainH = ImGui::GetContentRegionAvail().y - logH - 6;
-    ImGui::BeginChild("main", ImVec2(disp.x - rightW - 16 * gUi, mainH));
-    a.tgMin[TgMain] = ImGui::GetWindowPos(); a.tgMax[TgMain] = ImVec2(a.tgMin[TgMain].x + ImGui::GetWindowSize().x, a.tgMin[TgMain].y + ImGui::GetWindowSize().y);
-    mainTabs(a);
-    ImGui::EndChild();
-    ImGui::SameLine();
-    ImGui::BeginChild("right", ImVec2(0, mainH));
-    a.tgMin[TgRight] = ImGui::GetWindowPos(); a.tgMax[TgRight] = ImVec2(a.tgMin[TgRight].x + ImGui::GetWindowSize().x, a.tgMin[TgRight].y + ImGui::GetWindowSize().y);
-    rightPanel(a);
-    ImGui::EndChild();
-
-    if (!a.atsc3Mode) {
-        ImGui::Separator();
-        ImGui::BeginChild("constellations", ImVec2(0, 0));
-        a.tgMin[TgConst] = ImGui::GetWindowPos(); a.tgMax[TgConst] = ImVec2(a.tgMin[TgConst].x + ImGui::GetWindowSize().x, a.tgMin[TgConst].y + ImGui::GetWindowSize().y);
-        constellationsTab(a);
-        ImGui::EndChild();
-    } else a.tgMin[TgConst] = a.tgMax[TgConst] = ImVec2(0, 0);
-    ImGui::End();
-}
-
-// the classic interface's root window
-static void classicShell(App& a, ImVec2 disp) {
-    const float menuH = ui2::menuBar(a);   // File / Mode / View ... stay on screen in the classic interface too: the menu cannot be lost
-    ImGui::SetNextWindowPos(ImVec2(0, menuH));
-    ImGui::SetNextWindowSize(ImVec2(disp.x, disp.y - menuH));
-    ImGui::Begin("##root", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
-    txViewSwitch(a);   // RX / TX, top left
-    if (hamViewFlag()) { ImGui::BeginChild("##hambody", ImVec2(0, 0)); hamPanel(a); ImGui::EndChild(); }
-    else if (scanViewFlag()) { ImGui::BeginChild("##scanbody", ImVec2(0, 0)); scanPanel(a); ImGui::EndChild(); }
-    else if (txViewFlag()) classicTx(a, disp);
-    else classicRx(a, disp);
-}
-
 // the windows over the interface (passes, images, scanner, tours, feeds, map, rotator) and the per-frame ticks of the shared services
 static void floatingWindows(App& a, ImVec2 disp) {
+    windowGroupsTick(a);
+    ui::closeStrayModals();   // #590: a modal drawn at a few pixels would swallow every click behind it (the wizard "reacts to hover, ignores clicks")
     passesWindow(a);
     soundCuesTick(a);
     schedulerWindow(a);
@@ -242,12 +126,10 @@ static void floatingWindows(App& a, ImVec2 disp) {
     passiveRadarWindow(a);
     rfiWindow(a);
     galleryWindow(a);
-    scannerWindow(a);
-    voiceScoutWindow(a);
-    sweepWindow(a);
-    stationWindow(a);
+    scannerFrame(a);
+    sweepFrame(a);
     heardWindow(a);
-    insightWindow(a);
+    insightTick(a);
     wideAllWindow(a);
     trunkPoolWindow(a);
     calibrateFrequencyDraw(a);
@@ -261,10 +143,6 @@ static void floatingWindows(App& a, ImVec2 disp) {
     kiwiFindWindow(a);
     hamlibRigWindow(a);
     setupWizard(a, disp);
-    listenWizard(a, disp);
-    wizard(a, disp);
-    lessonsUi(a, disp);
-    starCard(a, disp);
     if (gIdentifyDev && a.engine.running() && ImGui::GetFrameCount() > 120) { gIdentifyDev = false; identifyStart(a, radioCenterMhz(a) * 1e6, 0, 0, radioCenterMhz(a) * 1e6); }
     identifyWindow(a);
     generalAutoFrame(a);
@@ -291,10 +169,13 @@ static void floatingWindows(App& a, ImVec2 disp) {
     msgdbWindow(a);
     watchlistWindow(a);
     triggerWindow(a);
+    scanAlertsWindow(a);
     ssbConvWindow(a);
     integrationsWindow(a);
     txTick(a);
     autodetTick(a);
+    bandPlanTick(a);
+    stationGpsTick(a);
     shareTick(a);
     midiTick(a);
     remoteApiTick(a);
@@ -327,12 +208,12 @@ static void crashNotePopup(ImVec2 disp) {
     if (!gCrashNote.empty()) {   // once per start; the same text is in the log panel
         // asked again until OK is pressed: another popup opened at the same level (the data-sharing consent) closes this one unanswered,
         // so it only opens while nothing else is up and the two dialogs take turns
-        if (!ImGui::IsPopupOpen(trw("OnAir crashed")) &&
+        if (!ImGui::IsPopupOpen(trw("OnAir SDR crashed")) &&
             !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
-            ImGui::OpenPopup(trw("OnAir crashed"));
+            ImGui::OpenPopup(trw("OnAir SDR crashed"));
         ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
         ImGui::SetNextWindowSizeConstraints(ImVec2(420 * gUi, 0), ImVec2(560 * gUi, 400 * gUi));
-        if (ImGui::BeginPopupModal(trw("OnAir crashed"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (ImGui::BeginPopupModal(trw("OnAir SDR crashed"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::PushTextWrapPos(520 * gUi);
             ImGui::TextUnformatted(gCrashNote.c_str());
             ImGui::PopTextWrapPos();
@@ -371,6 +252,7 @@ void drawUI(App& a, ImVec2 disp, bool draw) {
     dockFrameBegin(a);   // View > Docking: the placement hook (ui2_dock.cpp)
     videoOnlyKeys(a);
     if (a.videoOnly) { videoOnlyWindow(a, disp); return; }
+    fmTmcWindow(a);   // #838: the full-size traffic messages window, when opened
     applyUiTheme(a);
     if (modeacFullMap(a, disp) || adsbFullMap(a, disp)) return;   // the ADS-B map popped out over the whole window (in Mode A/C too, #235)
     if (adsbmap::fullDraw(&a, a.family, disp)) return;   // any other map screen: the tab it is on over the whole window (the "full screen" button on the map)
@@ -379,20 +261,8 @@ void drawUI(App& a, ImVec2 disp, bool draw) {
         if (inputmap::pressed(inputmap::Action::RestoreView)) ui2::restoreDefaultView(a);
         (void)io;
     }
-    if (a.touchUi) touch::shell(a, disp);   // the touch interface (ui/touch_shell.cpp) over either interface's panels
-    else if (a.newUi) drawShell2(a, disp);
-    else classicShell(a, disp);
-    if (a.lookNotice && !a.touchUi) {   // one-time, non-blocking: the look changed to Dev A in 3.2
-        ImGui::SetNextWindowPos(ImVec2(disp.x - 12 * gUi, disp.y - 48 * gUi), ImGuiCond_Always, ImVec2(1, 1));
-        ImGui::SetNextWindowBgAlpha(0.95f);
-        if (ImGui::Begin("##looknotice", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
-            ImGui::TextUnformatted(tr("OnAir now uses the new Dev A look. You can switch back in View > Theme."));
-            if (ImGui::Button(tr("Switch back to Classic"))) { a.uiTheme = 1; a.lookNotice = false; plat::prefs().setB("lookNoticeDone", true); savePrefs(a); }
-            ImGui::SameLine();
-            if (ImGui::Button(tr("Dismiss"))) { a.lookNotice = false; plat::prefs().setB("lookNoticeDone", true); }
-        }
-        ImGui::End();
-    }
+    if (a.touchUi) touch::shell(a, disp);   // the touch interface (ui/touch_shell.cpp)
+    else drawShell2(a, disp);
     floatingWindows(a, disp);
     commandPalette(a);   // Ctrl+K (ui/command_palette.h)
     modePicker(a);       // the Mode Browser: M key and the window (ui/mode_picker.cpp)

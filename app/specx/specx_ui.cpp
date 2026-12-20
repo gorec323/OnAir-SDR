@@ -5,6 +5,7 @@
 // rate, LNB / converter offset, named point and range bookmarks, help), a band-plan strip, a big spectrum over a waterfall that answer the mouse (crosshair, markers, centre,
 // zoom, pan, region), the region's measurements (with a hand-over to DVB-S/S2), and a sweep across a range that stitches a panorama
 // with its own waterfall and a table of the signals found. No decoder.
+#include "dect2/common/incognito.h"
 #include <fstream>
 #include "../ui/typography.h"
 #include "app.h"
@@ -107,6 +108,9 @@ struct State {
     Sweep sw;
     int pushedFft = -1, pushedAvg = -1;
     bool wasRunning = false;
+    bool upWatch = false;   // cellular uplink activity meter
+    bool upPushed = false;
+    double upPushedC = -1;
     dect2::dispem::Result disp, dispPano;   // a local display's HDMI emission in view / in the last sweep's panorama
     double dispT = 0;
 };
@@ -700,6 +704,34 @@ void displayPanel() {
     ImGui::PopTextWrapPos();
 }
 
+// Cellular uplink activity: energy and bursts per uplink band inside the span. Nothing is decoded; it says nothing about who or what.
+void uplinkPanel(App& a) {
+    ImGui::TextDisabled("%s", tr("Shows radio activity only, not who or what."));
+    const auto& bands = a.rx.specx.uplink;
+    if (S.lnb.on) { ImGui::TextDisabled("%s", tr("Not available with a converter in front of the radio.")); return; }
+    if (bands.empty()) { ImGui::TextDisabled("%s", tr("No cellular uplink band inside the tuned span. Tune to GSM 900 (880 - 915 MHz), GSM 1800, or an LTE uplink.")); return; }
+    for (const auto& b : bands) {
+        ImGui::Separator();
+        ImGui::Text("%s  %.1f - %.1f MHz", tr(b.name), b.loHz / 1e6, b.hiHz / 1e6);
+        if (b.windows == 0) { ImGui::TextDisabled("%s", tr("Measuring...")); continue; }
+        ImGui::Text(tr("%.0f bursts/s   duty %.1f %%"), b.burstsPerSec, b.dutyPct);
+        if (b.peakDb > -199) ImGui::Text(tr("peak %.1f dBFS   average %.1f dBFS   floor %.1f dBFS"), b.peakDb, b.avgDb, b.floorDb);
+        else ImGui::TextDisabled(tr("quiet, floor %.1f dBFS"), b.floorDb);
+        ImGui::ProgressBar(std::min(1.f, (float)b.dutyPct / 100.f), ImVec2(-1, 8 * gUi), "");
+        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+        const float w = ImGui::GetContentRegionAvail().x, h = 26 * gUi;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(p0, ImVec2(p0.x + w, p0.y + h), ImGui::GetColorU32(ImGuiCol_FrameBg));
+        const float bw = w / 60.f;
+        for (size_t i = 0; i < b.history.size(); i++) {
+            const float x1 = p0.x + w - (float)(b.history.size() - i - 1) * bw, f = std::min(1.f, b.history[i] / 100.f);
+            dl->AddRectFilled(ImVec2(x1 - bw + 1, p0.y + h * (1 - f)), ImVec2(x1, p0.y + h), ImGui::GetColorU32(ImGuiCol_PlotHistogram));
+        }
+        ImGui::Dummy(ImVec2(w, h));
+        tip(tr("Duty cycle per second over the last minute"));
+    }
+}
+
 void tab(App& a) {
     loadState();
     strip(a);
@@ -711,7 +743,7 @@ void tab(App& a) {
         S.lastCentre = c; S.lastRate = rate; S.peak.clear();
     }
     const float avail = ImGui::GetContentRegionAvail().y;
-    const bool panel = S.hasRegion || S.sw.active || !S.sw.pano.db.empty() || S.disp.found || S.dispPano.found;
+    const bool panel = S.upWatch || S.hasRegion || S.sw.active || !S.sw.pano.db.empty() || S.disp.found || S.dispPano.found;
     const float ph = panel ? std::min(avail * 0.42f, 260 * gUi) : 0;
     const float stripH = bandPlanStripHeight();
     const float rest = avail - ph - stripH - ImGui::GetStyle().ItemSpacing.y * (panel ? 3 : 2);
@@ -735,6 +767,7 @@ void tab(App& a) {
             } else ImGui::TextDisabled("Start the receiver to measure.");
             ImGui::EndTabItem();
         }
+        if (S.upWatch && typo::beginTabItem(tr("Uplink activity"))) { uplinkPanel(a); ImGui::EndTabItem(); }
         if (typo::beginTabItem("Sweep")) { sweepPanel(a, ImGui::GetContentRegionAvail().y); ImGui::EndTabItem(); }
         if ((S.disp.found || S.dispPano.found) && typo::beginTabItem(tr("Display emission"))) { displayPanel(); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
@@ -744,6 +777,9 @@ void tab(App& a) {
 
 void list(App& a) {
     loadState();
+    ImGui::Checkbox(tr("Watch cellular uplink activity"), &S.upWatch);
+    tip(tr("Counts bursts and duty cycle in the phone uplink bands inside the span. Radio activity only: nothing is decoded, no identities."));
+    ImGui::Separator();
     ImGui::TextDisabled("Bookmarks");
     if (S.marks.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)); ImGui::TextWrapped("Star (*) a frequency, or a selected region as a named range, to keep it here."); ImGui::PopStyleColor(); }
     for (size_t i = 0; i < S.marks.size(); i++) {
@@ -775,7 +811,7 @@ void list(App& a) {
     if (ImGui::SmallButton("Export")) {
         const std::string path = plat::saveFileDialog("bookmarks.csv");
         if (!path.empty()) {
-            std::ofstream o(dect2::u8file(path));
+            dect2::SaveStream o(dect2::u8file(path));
             o << "name,frequency_hz,frequency_hi_hz,colour\n";
             for (auto& m : S.marks) {
                 std::string n = m.name; for (char& ch : n) if (ch == ',' || ch == '\n' || ch == '\r') ch = ' ';
@@ -846,6 +882,10 @@ void tick(App& a) {
     if (run && (!S.wasRunning || S.pushedFft != fft || S.pushedAvg != S.avg)) {
         a.engine.specx().setFftSize(fft); a.engine.specx().setAveraging(S.avg);
         S.pushedFft = fft; S.pushedAvg = S.avg;
+    }
+    {   // the uplink meter needs the span's RF centre; it is off with a converter in front of the radio
+        const double c = run && S.upWatch && !S.lnb.on ? toRf(centreRadio(a)) : 0.0;
+        if (run && (!S.wasRunning || S.upPushed != (c > 0) || S.upPushedC != c)) { a.engine.specx().setUplinkWatch(c > 0, c); S.upPushed = c > 0; S.upPushedC = c; }
     }
     S.wasRunning = run;
     if (!run) S.sw.active = false;

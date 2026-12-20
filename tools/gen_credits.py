@@ -57,7 +57,7 @@ Nothing found is GPL-2.0-only code or a non-commercial licence inside the OnAir 
 7. **Packaging notices. Done.** Every release package carries THIRD_PARTY.md, LICENSE, the LICENSES folder and docs/LICENSE-NOTICES-BINARIES.md (licence of each bundled library and the source offer for the LGPL ones).
 8. **rtl_433 and multimon-ng** are GPL-2.0 projects; the files read carry "version 2 or any later version", so they are compatible. If a future port reads a file without "or later", stop and check it first.
 9. **Rust workspace.** The crates under rust/ use no outside crates (only each other), so there is no crate licence to list. Each crate now states `license = "GPL-3.0-or-later"` in its Cargo.toml (the example plug-in and the SDK crate say CC0-1.0).
-10. **Still open, with what was tried: [docs/LICENCE-OPEN-ITEMS.md](docs/LICENCE-OPEN-ITEMS.md).** codec2 varicode.c (header names a non-existent GPL 2.1, identical upstream), the Cypress FX3 SDK terms behind SDDC_FX3.img, who recorded the voice_listen sample phrase, and the files that really derive from the third-party set listed in docs/PROVENANCE.md section 4. Phil Karn's Reed-Solomon files are resolved: LGPL, upstream ships the 2.1 text.
+10. **Still open, with what was tried: [docs/LICENCE-OPEN-ITEMS.md](docs/LICENCE-OPEN-ITEMS.md).** codec2 varicode.c (header names a non-existent GPL 2.1, identical upstream), the Cypress FX3 SDK terms behind SDDC_FX3.img, who recorded the voice_listen sample phrase, and the files that really derive from the third-party set listed in docs/PROVENANCE.md section 4.
 10. **OpenAIP data (CC BY-NC)** and **OpenCelliD (CC BY-SA)** are named in the app but never bundled; the user downloads them under their own terms.
 11. **Still open for the owner.** The macOS app bundles Homebrew's FFmpeg, which is configured with --enable-gpl and links GPL libraries such as x264 and x265 (GPL-2.0, some "or later", some not); the dylibs should be replaced by the LGPL build of tools/package/build_ffmpeg.sh (as on Linux) once it also has the decoders macOS needs. The FFmpeg decoders for H.264, H.265, AAC and AC-3 are patent-licensed codecs; they are free software for copyright but patent licences are the user's matter, as with FFmpeg everywhere.
 """
@@ -126,13 +126,9 @@ Sean Barrett and contributors; the notices are in the headers `third_party/imgui
 
 Copyright David Rowe and the codec2 contributors. The licence text is `third_party/codec2/COPYING` (also `LICENSES/LGPL-2.1.txt`). The sources of the release OnAir ships are in `third_party/codec2/src`; replace the shared library with your own build as described in [docs/CODECS.md](docs/CODECS.md).
 
-### dump978 / uat_fec (GPL-2.0-or-later, LGPL)
+### dump978 (thanks)
 
-Copyright 2015 Oliver Jowett; the Reed-Solomon routines are Copyright 2003 Phil Karn, KA9Q (LGPL). The headers stay in `third_party/uat_fec/*` and `core/src/uat/uat_decode.c`; the GPL-2.0 text is `LICENSES/GPL-2.0.txt`. As "version 2 or (at your option) any later version", it is combined here under GPL-3.0-or-later.
-
-### etisnoop (GPL-3.0-or-later)
-
-Copyright (C) 2014 CSP Innovazione nelle ICT s.c.a r.l., (C) 2015 Data Path, (C) 2018 Matthias P. Braendli. Kept in `core/src/dab/dab_fig.cpp`.
+Thanks to Oliver Jowett (dump978) and Phil Karn, KA9Q (libfec), whose demodulator and Reed-Solomon routines the UAT mode used first.
 
 ### libhackrf (BSD-3-Clause)
 
@@ -159,7 +155,7 @@ write("THIRD_PARTY.md", "# Third-party code, data and credits\n\n" + INTRO + "\n
       "\n## Changing this list\n\nEdit `tools/credits_data.tsv`, then run `python3 tools/gen_credits.py`. It rewrites this file, `docs/credits-for-website.md` and the table shown in the program (`app/panels/credits_data.h`); people are in `tools/contributors.tsv`. `tests/app/test_credits.cpp` fails when a field is empty.\n")
 
 write("docs/credits-for-website.md", "# Credits and licences\n\nPaste this block into the website and the wiki. Last generated from tools/credits_data.tsv.\n\n" + INTRO +
-      "\nThe full notices and the open licence points are in [THIRD_PARTY.md](https://github.com/adswill/OnAir/blob/main/THIRD_PARTY.md).\n\n" + table([0, 1, 2, 3, 4]) +
+      "\nThe full notices and the open licence points are in [THIRD_PARTY.md](https://github.com/adswill/OnAir-SDR/blob/main/THIRD_PARTY.md).\n\n" + table([0, 1, 2, 3, 4]) +
       "\n\nLinks: " + "; ".join("[%s](%s)" % (r[0], r[5]) for r in rows) + "\n")
 
 # ---- contributors (tools/contributors.tsv) ----
@@ -184,8 +180,8 @@ with open(os.path.join(root, "app/panels/contributors_data.h"), "w", encoding="u
 def refs_md(refs):
     out = []
     for t in [x.strip() for x in refs.split(",")]:
-        if t.startswith("#"): out.append("[%s](https://github.com/adswill/OnAir/issues/%s)" % (t, t[1:]))
-        elif t.startswith("commit:"): out.append("[%s](https://github.com/adswill/OnAir/commit/%s)" % (t[7:], t[7:]))
+        if t.startswith("#"): out.append("[%s](https://github.com/adswill/OnAir-SDR/issues/%s)" % (t, t[1:]))
+        elif t.startswith("commit:"): out.append("[%s](https://github.com/adswill/OnAir-SDR/commit/%s)" % (t[7:], t[7:]))
         else: out.append("Discord")
     return ", ".join(out)
 def who_md(r): return "[%s](%s)" % (r[0], r[1]) if r[1] != "-" else r[0]

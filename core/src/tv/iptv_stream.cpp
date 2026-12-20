@@ -130,11 +130,11 @@ struct Stream::Impl {
         if (inet_pton(AF_INET, u.host.c_str(), &grp) == 1) multicast = (ntohl(grp.s_addr) >> 28) == 0xE;
         else if (!u.host.empty() && u.host != "@" ) {
             addrinfo hints{}, *res = nullptr; hints.ai_family = AF_INET;
-            if (getaddrinfo(u.host.c_str(), nullptr, &hints, &res) == 0 && res) { grp = ((sockaddr_in*)res->ai_addr)->sin_addr; multicast = (ntohl(grp.s_addr) >> 28) == 0xE; freeaddrinfo(res); }
+            if (dect2::netgate::resolve(u.host.c_str(), nullptr, &hints, &res) == 0 && res) { grp = ((sockaddr_in*)res->ai_addr)->sin_addr; multicast = (ntohl(grp.s_addr) >> 28) == 0xE; freeaddrinfo(res); }
             else { sockClose(s); return "cannot find the address " + u.host; }
         }
         a.sin_addr.s_addr = multicast ? htonl(INADDR_ANY) : (u.host.empty() || u.host == "@" || ntohl(grp.s_addr) == 0 ? htonl(INADDR_ANY) : grp.s_addr);
-        if (bind(s, (sockaddr*)&a, sizeof a) != 0) { sockClose(s); return "cannot listen on UDP port " + std::to_string(u.port) + " (is another program using it?)"; }
+        if (dect2::netgate::bind(s, (sockaddr*)&a, sizeof a) != 0) { sockClose(s); return "cannot listen on UDP port " + std::to_string(u.port) + " (is another program using it?)"; }
         if (multicast) {
             ip_mreq m{}; m.imr_multiaddr = grp;
             if (!opt.multicastIface.empty()) inet_pton(AF_INET, opt.multicastIface.c_str(), &m.imr_interface); else m.imr_interface.s_addr = htonl(INADDR_ANY);
@@ -211,17 +211,17 @@ struct Stream::Impl {
                 if (!fetchText(mediaUrl, text, err)) return "could not load the stream's playlist: " + err;
                 HlsPlaylist m = parseHls(text, mediaUrl);
                 if (!m.ok) return m.error;
-                if (m.master) return "the playlist points to another playlist of playlists, which OnAir does not follow";
+                if (m.master) return "the playlist points to another playlist of playlists, which OnAir SDR does not follow";
                 pl = m; pl.master = true;   // keep the "master" flag for the loop; segments are in pl
                 // (variants stay in `vars`)
             }
             if (!pl.keyMethod.empty() && pl.keyMethod != "NONE" && pl.keyMethod != "AES-128") {
                 std::lock_guard<std::mutex> l(mu); inf.drm = true;
                 return pl.keyMethod.rfind("DRM:", 0) == 0 || pl.keyMethod == "SAMPLE-AES" || pl.keyMethod == "SAMPLE-AES-CTR" || pl.keyMethod == "SAMPLE-AES-CENC"
-                    ? "this stream is protected by DRM (" + pl.keyMethod + "). OnAir does not open DRM protected streams."
+                    ? "this stream is protected by DRM (" + pl.keyMethod + "). OnAir SDR does not open DRM protected streams."
                     : "unknown encryption method " + pl.keyMethod;
             }
-            if (pl.fmp4) return "this stream uses fragmented MP4 segments (CMAF), which OnAir cannot play yet. Streams with MPEG-TS segments work.";
+            if (pl.fmp4) return "this stream uses fragmented MP4 segments (CMAF), which OnAir SDR cannot play yet. Streams with MPEG-TS segments work.";
             if (pl.segments.empty()) {
                 if (pl.endList) return "";
             }
@@ -270,8 +270,8 @@ struct Stream::Impl {
                 if (enc && !aes128CbcDecrypt(key, iv.data(), data)) return "could not decrypt a segment (wrong key or damaged data)";
                 if (data.empty() || (data[0] != 0x47 && data.size() > 188 && data[188] != 0x47)) {
                     // not a transport stream segment: ID3-tagged AAC, MP4, WebVTT ...
-                    if (data.size() >= 8 && memcmp(&data[4], "ftyp", 4) == 0) return "this stream uses MP4 segments, which OnAir cannot play yet. Streams with MPEG-TS segments work.";
-                    if (data.size() > 188 && data[0] == 'I' && data[1] == 'D' && data[2] == '3') return "this is an audio-only stream (AAC/MP3 segments); OnAir plays video streams with MPEG-TS segments.";
+                    if (data.size() >= 8 && memcmp(&data[4], "ftyp", 4) == 0) return "this stream uses MP4 segments, which OnAir SDR cannot play yet. Streams with MPEG-TS segments work.";
+                    if (data.size() > 188 && data[0] == 'I' && data[1] == 'D' && data[2] == '3') return "this is an audio-only stream (AAC/MP3 segments); OnAir SDR plays video streams with MPEG-TS segments.";
                     if (data.size() > 188) return "the segments are not MPEG-TS (the first bytes do not look like a transport stream)";
                 }
                 data.resize(data.size() / 188 * 188);
@@ -320,7 +320,7 @@ struct Stream::Impl {
         if (!u.ok) return "this is not a valid address: " + redactUrl(url) + " (use http://, https://, udp:// or rtp://)";
         if (u.scheme == "udp" || u.scheme == "rtp") return runUdp(u, u.scheme == "rtp");
         if (u.scheme == "rtsp" || u.scheme == "rtsps") return "RTSP streams are not supported yet in this version.";
-        if (u.scheme != "http" && u.scheme != "https") return "OnAir cannot open " + u.scheme + ":// streams (http, https, udp and rtp work)";
+        if (u.scheme != "http" && u.scheme != "https") return "OnAir SDR cannot open " + u.scheme + ":// streams (http, https, udp and rtp work)";
         HttpResult r;
         auto body = httpOpen(url, httpOpts(), r);
         if (!body) return stop ? std::string() : r.error;
@@ -340,8 +340,8 @@ struct Stream::Impl {
             for (;;) { const long n = body->read(buf, sizeof buf); if (n <= 0) break; all.append(buf, (size_t)n); if (all.size() > (16u << 20)) break; }
             return runHls(r.finalUrl.empty() ? url : r.finalUrl, all);
         }
-        if (head.compare(b, 4, "<?xm") == 0 || head.compare(b, 4, "<MPD") == 0 || ct.find("dash+xml") != std::string::npos) return "this is a DASH (.mpd) stream, which OnAir cannot play yet. HLS (.m3u8) and MPEG-TS streams work.";
-        if (head.size() >= 8 && memcmp(head.data() + 4, "ftyp", 4) == 0) return "this is an MP4 file or fragmented MP4 stream, which OnAir cannot play yet.";
+        if (head.compare(b, 4, "<?xm") == 0 || head.compare(b, 4, "<MPD") == 0 || ct.find("dash+xml") != std::string::npos) return "this is a DASH (.mpd) stream, which OnAir SDR cannot play yet. HLS (.m3u8) and MPEG-TS streams work.";
+        if (head.size() >= 8 && memcmp(head.data() + 4, "ftyp", 4) == 0) return "this is an MP4 file or fragmented MP4 stream, which OnAir SDR cannot play yet.";
         bool ts = false;
         for (size_t i = 0; i + 188 < head.size() && i < 400; i++) if ((uint8_t)head[i] == 0x47 && (uint8_t)head[i + 188] == 0x47) { ts = true; break; }
         if (!ts && head.size() < 377) ts = head.find((char)0x47) != std::string::npos;   // too short to tell: try

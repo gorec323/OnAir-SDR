@@ -1,6 +1,6 @@
 # Headless server (onair-server)
 
-`onair-server` is OnAir without a window. The SDR is plugged into the computer that runs it (a Raspberry Pi in the attic, a Linux box, a Windows PC with no screen); you control it from a web browser on any other device, or from the desktop app or a script through the network. There is no cloud: the browser connects straight to the server. Nothing leaves your network unless you forward a port yourself, or turn on the optional OnAir Web relay (`web_relay=1`, docs/ONAIR-WEB-RELAY.md), which gives the web page a public address through one outbound connection.
+`onair-server` is OnAir SDR without a window. The SDR is plugged into the computer that runs it (a Raspberry Pi in the attic, a Linux box, a Windows PC with no screen); you control it from a web browser on any other device, or from the desktop app or a script through the network. There is no cloud: the browser connects straight to the server. Nothing leaves your network unless you forward a port yourself, or turn on the optional OnAir Web relay (`web_relay=1`, docs/ONAIR-WEB-RELAY.md), which gives the web page a public address through one outbound connection.
 
 Status: built and tested with the synthetic test signal and fake clients only. **Not tried with a real radio, a real Raspberry Pi, a real browser on a phone or on a real Windows service.**
 
@@ -78,6 +78,7 @@ Plain `key=value` lines, `#` for comments. Default place: `~/.config/onair/serve
 | `mode` | a mode id: `fm`, `dab`, `t2`, `atsc`, `adsb`, `dvbs`, ... (all of `/api/v1/modes`) |
 | `freq_mhz`, `rate_msps` (0 = automatic), `gain_db` | tuning |
 | `amp` | HackRF: `1` lets the gain use the +14 dB amp (up to 116 dB). Off by default: the amp can be damaged by strong signals, so the gain then ends at 102 dB |
+| `band_plan` | the band plan the AI assistant's band plan answers follow (`get_band_plan`, see [MCP.md](MCP.md)): a built-in plan id or a country code (`pl`, `de`, `gb`, `us`, ...), `none` for every plan. Empty: from the system language and region |
 | `audio_demod` | `auto`, `nfm`, `am`, `usb`, `lsb` for Listen (automatic picks by frequency; FM broadcast uses its own stereo audio) |
 | `autostart` | `1`: start the receiver when the server starts, and again 10 s after the radio comes back if it was unplugged. Start and Stop in the page set it |
 | `share_rtltcp`, `share_port` | also act as an rtl_tcp server (see above) |

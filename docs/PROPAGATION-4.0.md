@@ -1,7 +1,6 @@
-# Propagation calculator 4.0 (Tools > Propagation)
+# Propagation calculator 4.0 (Analyse > Propagation)
 
-Owner's request (2026-11-12): "completely improve the propagation calculator, make it way better, at the moment it kinda sucks and isn't
-realistic". This file records what was unrealistic in 3.9, what 4.0 computes instead, which public recommendation (and which version) each
+This file records what was unrealistic in 3.9, what 4.0 computes instead, which public recommendation (and which version) each
 part follows, and what was checked against published reference values. All code is written from the text of the recommendations; no ITU
 software or third-party code is copied. The data tables that the recommendations publish (spectral lines, rain coefficients, numerical
 ionospheric maps, decile tables) are factual values and are included with their source named next to them.
@@ -19,7 +18,7 @@ Read from `core/src/prop/prop.cpp`, `prop_terrain.cpp`, `prop_scenario.cpp`, `ap
   N-units/km in Northern Europe, 50-70 over the Gulf), and anomalous propagation (super-refraction and ducting, the reason the Gulf hears
   Iran and India on VHF/UHF in summer) was not modelled at all.
 - **Troposcatter with N0 = 325 only, at 50 % only.**
-- **Terrain only from files the user already had**; no way to get them from inside OnAir. Without them the map silently used a smooth
+- **Terrain only from files the user already had**; no way to get them from inside OnAir SDR. Without them the map silently used a smooth
   earth, with only the model name in the Models tab to tell the difference.
 - **No profile view.** The terrain profile, the line of sight and the first Fresnel zone, the first thing a radio amateur looks at for a
   point-to-point link, were never drawn.
@@ -122,7 +121,7 @@ The HF numbers are therefore "P.533 as implemented here", checked for internal c
 
 Cost on a GitHub runner: an 80 x 80 map takes 0.04 s with P.1812 on a flat profile and 0.65 s with P.533 on HF (worker thread).
 
-## 4. Screen (Tools > Propagation, Advanced)
+## 4. Screen (Analyse > Propagation, Advanced)
 
 - Inputs: antenna and cable presets next to the gain and feeder fields (13 antennas, 9 cables with their loss at the frequency and length); Signal has **Will it decode?** (an OnAir mode and channel condition set the bandwidth and SNR); new **Statistics and climate**
   section (time %, locations %, location spread, climate presets for dN / N0 with the k-factor shown); Ionosphere has the sunspot number

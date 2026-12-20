@@ -9,6 +9,8 @@
 #include "../state/receivers.h"
 #include "supporters_data.h"
 #include <ctime>
+#include "../ext/extension.h"
+#include "dect2/common/version.h"
 
 namespace {
 Updater& U(App& a) {
@@ -57,15 +59,15 @@ void updateTick(App& a) {
     if (st.phase != lastPhase) {
         lastPhase = st.phase;
         switch (st.phase) {
-        case Updater::Phase::UpToDate: a.updLast = nowS(); savePrefs(a); a.engine.log(std::string("OnAir ") + ONAIR_VERSION + " is the newest version"); break;
+        case Updater::Phase::UpToDate: a.updLast = nowS(); savePrefs(a); a.engine.log(std::string("OnAir SDR ") + ONAIR_VERSION + " is the newest version"); break;
         case Updater::Phase::Available:
             a.updLast = nowS(); savePrefs(a);
-            a.engine.log("update available: OnAir " + st.release.version + (st.release.prerelease ? tr(" (beta)") : ""));
-            if (a.updAuto && st.autoInstallable && !st.mirrorUnverified && !skipped(a, st.release) && !failedBefore(st, st.release)) { U(a).download(); a.engine.log("downloading OnAir " + st.release.version + " in the background"); }
+            a.engine.log("update available: OnAir SDR " + st.release.version + (st.release.prerelease ? tr(" (beta)") : ""));
+            if (a.updAuto && st.autoInstallable && !st.mirrorUnverified && !skipped(a, st.release) && !failedBefore(st, st.release)) { U(a).download(); a.engine.log("downloading OnAir SDR " + st.release.version + " in the background"); }
             break;
         case Updater::Phase::Ready:
-            if (st.manualInstall) a.engine.log("OnAir " + st.release.version + " is downloaded and checked. Install it with: " + st.manualCommand);
-            else a.engine.log("OnAir " + st.release.version + " is ready: it is installed when you close the program");
+            if (st.manualInstall) a.engine.log("OnAir SDR " + st.release.version + " is downloaded and checked. Install it with: " + st.manualCommand);
+            else a.engine.log("OnAir SDR " + st.release.version + " is ready: it is installed when you close the program");
             break;
         case Updater::Phase::Failed: a.engine.log("update: " + st.error); break;
         default: break;
@@ -86,7 +88,7 @@ bool updateOnExit(App& a) {
 void supportButton() {
     if (ImGui::SmallButton(tr("Support"))) dect2::openUrl("https://ko-fi.com/adswill");
     if (ImGui::IsItemHovered() && ImGui::BeginTooltip()) {
-        ImGui::TextUnformatted(tr("Support OnAir on Ko-fi"));
+        ImGui::TextUnformatted(tr("Support OnAir SDR on Ko-fi"));
         ImGui::Separator();
         ImGui::TextDisabled("%s", tr("Thank you to our supporters:"));
         for (const char* n : kSupporters) ImGui::TextUnformatted(n);
@@ -101,11 +103,11 @@ void updateButton(App& a) {
     ImVec4 col(0.62f, 0.68f, 0.75f, 1);
     switch (st.phase) {
     case Updater::Phase::Checking: snprintf(label, sizeof label, "%s", tr("checking…")); break;
-    case Updater::Phase::Available: snprintf(label, sizeof label, tr("update %s"), st.release.version.c_str()); col = ImVec4(0.95f, 0.75f, 0.2f, 1); if (skipped(a, st.release)) { snprintf(label, sizeof label, "v%s", ONAIR_VERSION); col = ImVec4(0.62f, 0.68f, 0.75f, 1); } break;
+    case Updater::Phase::Available: snprintf(label, sizeof label, tr("update %s"), st.release.version.c_str()); col = pal::accent(); if (skipped(a, st.release)) { snprintf(label, sizeof label, "v%s", ONAIR_VERSION); col = ImVec4(0.62f, 0.68f, 0.75f, 1); } break;
     case Updater::Phase::Downloading: snprintf(label, sizeof label, tr("downloading %.0f%%"), st.total ? 100.0 * (double)st.done / (double)st.total : 0.0); col = ImVec4(0.4f, 0.75f, 0.95f, 1); break;
     case Updater::Phase::Preparing: snprintf(label, sizeof label, "%s", tr("preparing…")); col = ImVec4(0.4f, 0.75f, 0.95f, 1); break;
     case Updater::Phase::Ready: snprintf(label, sizeof label, "%s", tr("restart to update")); col = ImVec4(0.35f, 0.9f, 0.45f, 1); break;
-    case Updater::Phase::Failed: snprintf(label, sizeof label, "v%s", ONAIR_VERSION); col = ImVec4(0.95f, 0.5f, 0.35f, 1); break;
+    case Updater::Phase::Failed: snprintf(label, sizeof label, "v%s", ONAIR_VERSION); break;   // the reason is in its window
     default: snprintf(label, sizeof label, "v%s", ONAIR_VERSION); break;
     }
     ImGui::PushStyleColor(ImGuiCol_Text, col);
@@ -117,7 +119,7 @@ void updateButton(App& a) {
     ImGui::SetNextWindowPos(ImVec2(bmax.x + 70 * gUi, bmax.y + 4), ImGuiCond_Always, ImVec2(1, 0));   // under the button, its right edge near the window's
     ImGui::SetNextWindowSizeConstraints(ImVec2(400 * gUi, 0), ImVec2(520 * gUi, 520 * gUi));
     if (ImGui::BeginPopup("##updates")) {
-        ImGui::Text(tr("OnAir %s"), ONAIR_VERSION);
+        ImGui::Text(tr("OnAir SDR %s"), ONAIR_VERSION);
         ImGui::SameLine(0, 10 * gUi);
         ImGui::TextDisabled("(%s)", installKindName(st.kind));
         ImGui::Separator();
@@ -159,7 +161,7 @@ void updateButton(App& a) {
             else if (st.phase == Updater::Phase::Preparing) ImGui::TextUnformatted(tr("Checking and preparing the new version…"));
             else if (st.phase == Updater::Phase::Ready && st.manualInstall) {   // a .deb: checked and waiting, the user runs the command
                 ImGui::PushTextWrapPos(0);
-                ImGui::TextColored(ImVec4(0.35f, 0.9f, 0.45f, 1), "%s", tr("Downloaded and checked against its SHA-256. OnAir does not install packages by itself: run this in a terminal."));
+                ImGui::TextColored(ImVec4(0.35f, 0.9f, 0.45f, 1), "%s", tr("Downloaded and checked against its SHA-256. OnAir SDR does not install packages by itself: run this in a terminal."));
                 ImGui::PopTextWrapPos();
                 char cmd[1100];
                 snprintf(cmd, sizeof cmd, "%s", st.manualCommand.c_str());
@@ -168,10 +170,10 @@ void updateButton(App& a) {
                 if (ImGui::Button(tr("Copy command"))) ImGui::SetClipboardText(st.manualCommand.c_str());
                 ImGui::SameLine();
                 if (ImGui::Button(tr("Release page##manual"))) u.openReleasePage();
-                ImGui::TextDisabled("%s", tr("Then start OnAir again."));
+                ImGui::TextDisabled("%s", tr("Then start OnAir SDR again."));
             }
             else if (st.phase == Updater::Phase::Ready) {
-                ImGui::TextColored(ImVec4(0.35f, 0.9f, 0.45f, 1), "%s", tr("Downloaded and checked. It is installed when you close OnAir."));
+                ImGui::TextColored(ImVec4(0.35f, 0.9f, 0.45f, 1), "%s", tr("Downloaded and checked. It is installed when you close OnAir SDR."));
                 if (ImGui::Button(tr("Restart now and update"))) {
                     std::string err;
                     if (u.apply(true, &err)) glfwSetWindowShouldClose(gWindow, 1); else a.engine.log(err.compare(0, 6, "Update") == 0 ? err : "update: " + err);
@@ -191,7 +193,7 @@ void updateButton(App& a) {
                     if (ImGui::Button(st.manualInstall ? tr("Download and check") : tr("Download and install"))) u.download(st.mirrorUnverified && a.updConfirm);
                     ImGui::EndDisabled();
                 }
-                else { ImGui::TextDisabled("%s", tr("This copy of OnAir cannot replace itself.")); }
+                else { ImGui::TextDisabled("%s", tr("This copy of OnAir SDR cannot replace itself.")); }
                 ImGui::SameLine();
                 if (ImGui::Button(tr("Release page##avail"))) u.openReleasePage();
                 ImGui::SameLine();
@@ -205,6 +207,7 @@ void updateButton(App& a) {
         ImGui::BeginDisabled(busy);
         if (ImGui::Button(tr("Check now"))) { a.updSkip.clear(); u.check(a.updPre); }
         ImGui::EndDisabled();
+        ext::updateNotice();
         ImGui::Separator();
         bool ch = false;
         ch |= ImGui::Checkbox(tr("Check for updates automatically"), &a.updCheck);
@@ -237,30 +240,25 @@ void updateButton(App& a) {
     }
 }
 
-// "Clear all" next to the version: empties the decoded lists of every mode, on every open receiver, after a question
-void clearAllButtonAt(App& a, bool sameLine);
-void clearAllButton(App& a) { clearAllButtonAt(a, true); }
-void clearAllButtonAt(App& a, bool sameLine) {
-    if (sameLine) ImGui::SameLine(0, 6 * gUi);
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.6f, 0.45f, 1));
-    if (ImGui::SmallButton(tr("Clear all##clearall"))) ImGui::OpenPopup("##clearallask");
-    ImGui::PopStyleColor();
-    const ImVec2 bmax = ImGui::GetItemRectMax();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Clears all previous data: the decoded lists of every mode (aircraft, ships, messages, pictures and so on), on every open receiver. The saved copy on disk is emptied too."));
-    ImGui::SetNextWindowPos(ImVec2(bmax.x, bmax.y + 4), ImGuiCond_Appearing, ImVec2(1, 0));
-    if (ImGui::BeginPopup("##clearallask")) {
-        ImGui::PushTextWrapPos(340 * gUi);
-        ImGui::TextUnformatted(tr("Are you sure? This clears all previous data and cannot be undone."));
-        ImGui::PopTextWrapPos();
-        if (ImGui::Button(tr("Yes, clear all"))) {
-            a.engine.clearAllResults();
-            marineFaxClearUi();
-            for (App* r : receiversAll()) if (r != &a) r->engine.clearAllResults();
-            a.engine.log("results: all previous data cleared");
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button(tr("Cancel"))) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
+// File > Clear all decoded data: empties the decoded lists of every mode, on every open receiver, after a question
+static bool gClearAsk = false;
+void clearAllAsk() { gClearAsk = true; }
+void clearAllDialog(App& a) {
+    if (gClearAsk) { gClearAsk = false; ImGui::OpenPopup("###clearallask"); }
+    const ImVec2 d = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(d.x * 0.5f, d.y * 0.4f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal((std::string(tr("Clear all")) + "###clearallask").c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::PushTextWrapPos(340 * gUi);
+    ImGui::TextUnformatted(tr("Are you sure? This clears all previous data and cannot be undone."));
+    ImGui::PopTextWrapPos();
+    if (ImGui::Button(tr("Yes, clear all"))) {
+        a.engine.clearAllResults();
+        marineFaxClearUi();
+        for (App* r : receiversAll()) if (r != &a) r->engine.clearAllResults();
+        a.engine.log("results: all previous data cleared");
+        ImGui::CloseCurrentPopup();
     }
+    ImGui::SameLine();
+    if (ImGui::Button(tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
 }

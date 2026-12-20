@@ -6,6 +6,7 @@
 // window) stacks them in one scrolling column. Sending is two deliberate steps: ARM, then TRANSMIT (a test or an IQ file needs no arming); a big STOP is always
 // there, and Space or Esc stop (and disarm) when no text box has the keyboard. Space never starts anything. Nothing starts by itself.
 #include "tx_state.h"
+#include "../ui/typography.h"
 #include "../ui/ui2_internal.h"
 #include "../ui/icons.h"
 #include <algorithm>
@@ -139,9 +140,9 @@ void body(App& a, bool inWindow) {
         basic();
         ImGui::Spacing();
         std::string sig = std::string(tr("Signal")) + ": " + (c.mode ? c.mode->name : tr("none chosen")) + "###txsigsec";
-        if (ImGui::CollapsingHeader(sig.c_str(), c.mode ? 0 : ImGuiTreeNodeFlags_DefaultOpen)) stepSignal(a, s, running, 280 * gUi);
+        if (typo::collapsingHeader(sig.c_str(), c.mode ? 0 : ImGuiTreeNodeFlags_DefaultOpen)) stepSignal(a, s, running, 280 * gUi);
         ImGui::Spacing();
-        if (ImGui::CollapsingHeader(trw("Preview"), ImGuiTreeNodeFlags_DefaultOpen)) stepSend(a, s, c.radio, c.conflict, c.mode, running);
+        if (typo::collapsingHeader(trw("Preview"), ImGuiTreeNodeFlags_DefaultOpen)) stepSend(a, s, c.radio, c.conflict, c.mode, running);
         ImGui::EndChild();
     }
     txNoticePopup(s);
@@ -264,10 +265,11 @@ void drawStatusHeader(App& a, TxUi& s, const DeviceInfo* radio, int conflict, co
         if (down && !s.pttDown && !running) s.pendingStart = true;
         s.pttDown = down;
     } else {
-        const char* lab = !needArm ? (s.destKind == 1 ? tr("WRITE THE IQ FILE") : s.destKind == 2 ? tr("SEND TO RX") : s.destKind == 3 ? tr("PLAY ON THE SOUND CARD") : tr("RUN THE TEST (no RF)")) : scheduleConfigured(s) ? tr("TRANSMIT ON SCHEDULE") : tr("TRANSMIT");
+        const char* lab = !needArm ? (s.destKind == 1 ? tr("WRITE THE IQ FILE") : s.destKind == 2 ? (s.netSimtx ? tr("SEND TO SIMTX") : tr("SEND TO RX")) : s.destKind == 3 ? tr("PLAY ON THE SOUND CARD") : tr("RUN THE TEST (no RF)")) : scheduleConfigured(s) ? tr("TRANSMIT ON SCHEDULE") : tr("TRANSMIT");
         if (flowButton(lab, needArm ? kOnAir : pal::accent(0.85f), needArm ? kWhite : kDark, can, mainW)) s.pendingStart = true;
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("%s", needArm ? tr("Step 2: the signal goes out now (or at the scheduled time).") : (s.destKind == 2 ? tr("Sends the signal over the network to a receiver of OnAir: choose the source OnAir TX there.") : s.destKind == 3 ? tr("Plays the signal on the sound card, for a cable into another radio.") : tr("Makes the signal without a radio: the preview, the meters and the log show what would go out.")));
+            ImGui::SetTooltip("%s", needArm ? tr("Step 2: the signal goes out now (or at the scheduled time).") 
+                              : (s.destKind == 2 ? (s.netSimtx ? tr("Sends the signal into SimTX, which transmits it on its own frequency.") : tr("Sends the signal over the network to a receiver of OnAir SDR: choose the source OnAir SDR TX there.")) : s.destKind == 3 ? tr("Plays the signal on the sound card, for a cable into another radio.") : tr("Makes the signal without a radio: the preview, the meters and the log show what would go out.")));
     }
     ImGui::SameLine(0, gapW);
     // STOP: always there; it stops, cancels a schedule or a pending start, and disarms
@@ -304,13 +306,13 @@ void txTopBar(App& a, ImVec2 disp) {
         const float W = ImGui::GetContentRegionAvail().x;
         const bool can = canStart(a, s, c.radio, c.conflict, c.mode);
         ImGui::BeginDisabled(!can && !running && !s.pendingStart);
-        if (runButton(running || s.pendingStart || s.schedArmed, 40 * gUi, running || s.pendingStart || s.schedArmed ? tr("Stop transmitting") : txNeedsArm(s) && !s.armed ? tr("Arm the transmitter (press again to transmit)") : tr("Start transmitting")) && !(s.pttHold)) {
+        if (runButton(running || s.pendingStart || s.schedArmed, std::floor(30 * gUi), running || s.pendingStart || s.schedArmed ? tr("Stop transmitting") : txNeedsArm(s) && !s.armed ? tr("Arm the transmitter (press again to transmit)") : tr("Start transmitting")) && !(s.pttHold)) {
             if (running || s.pendingStart || s.schedArmed) { stopTx(a, s, "by the user"); txArm(s, false); }
             else if (txNeedsArm(s) && !s.armed) txArm(s, true);   // the same two steps as the panel: the first press arms
             else s.pendingStart = true;
         }
         ImGui::EndDisabled();
-        ImGui::SetCursorScreenPos(ImVec2(o.x + 58 * gUi, o.y));
+        ImGui::SetCursorScreenPos(ImVec2(ImGui::GetItemRectMax().x + 12 * gUi, o.y - 1 * gUi));
         const float digitsEnd = freqDigitsFor(a, s.freqMhz, [&s](double v) { s.freqMhz = v; s.linkRx = false; });
 
         // linked or independent, and the band presets

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Help > Report a problem (report_problem.h): the troubleshooter and the radio/mode text of the report window (debug_report.cpp).
 // Everything here runs on this computer: no network, no recordings, no settings file. Log lines are shortened (personal folder
 // paths become "~" or the folder name) and a line that may hold a key, token, password or serial is left out.
 #include "report_problem.h"
 #include "../i18n/i18n.h"
 #include "../ui/scale.h"
+#include "dect2/common/report_redact.h"
 #include "dect2/engine/crash_report.h"
 #include <algorithm>
 #include <cctype>
@@ -16,6 +16,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "dect2/common/version.h"
 
 namespace {
 
@@ -30,7 +31,7 @@ const Question kQuestions[kNumQ] = {
     {N_("Does the spectrum show signal when you tune to a station you know is on the air?"),
      N_("Check the frequency and the band for the mode, then raise the gain a little. Make sure the sample rate is Auto.")},
     {N_("Does the radio accept the sample rate the mode needs?"),
-     N_("Set the sample rate to Auto. A radio cannot run at every rate, so OnAir then picks the nearest rate the radio offers.")},
+     N_("Set the sample rate to Auto. A radio cannot run at every rate, so OnAir SDR then picks the nearest rate the radio offers.")},
     {N_("Do you hear sound when Listen is on?"),
      N_("Turn Listen on, raise the volume, and choose the output device in the audio output popup.")},
 };
@@ -81,10 +82,10 @@ std::string shortenPaths(const std::string& line) {
 
 // Free text from a radio or a file (its name, its board): folder paths shortened.
 std::string clean(const std::string& text) {
-    std::string s = replaceAll(text, dect2::crash::logDir(), "<OnAir folder>");
+    std::string s = replaceAll(text, dect2::crash::logDir(), "<OnAir SDR folder>");
     const std::string home = homeDir();
     if (home.size() > 1) s = replaceAll(s, home, "~");
-    return shortenPaths(s);
+    return dect2::redactAddresses(shortenPaths(s));   // and no network addresses or positions
 }
 
 bool mayHoldSecret(const std::string& line) {
@@ -115,10 +116,12 @@ std::string rangeLine(double lo, double hi, double scale, const char* unit) {
     return b;
 }
 
-std::string buildDiagnostics(App& a) {
+}  // namespace
+
+std::string reportRadioAndMode(App& a) {
     std::string os, cpu, gpu;
     systemInfoText(os, cpu, gpu);
-    std::string s = "OnAir problem report\n";
+    std::string s = "OnAir SDR problem report\n";
     s += std::string("Version: ") + ONAIR_VERSION + "\n";
     s += "OS: " + clean(os) + "\n";
     s += "CPU: " + clean(cpu) + "\n";
@@ -167,14 +170,18 @@ std::string buildDiagnostics(App& a) {
     return s;
 }
 
-}  // namespace
-
 std::string reportCleanText(const std::string& text) { return clean(text); }
-bool reportMayHoldSecret(const std::string& line) { return mayHoldSecret(line); }
-std::string reportRadioAndMode(App& a) { return buildDiagnostics(a); }
 
-void reportTroubleshooterReset() {
-    for (int& v : state().answers) v = 0;
+bool reportMayHoldSecret(const std::string& line) { return mayHoldSecret(line); }
+
+void reportTroubleshooterReset() { state() = ReportState(); }
+
+std::string reportTroubleshooterAnswers() {   // English: it goes into report.txt
+    const ReportState& st = state();
+    std::string out;
+    for (int i = 0; i < kNumQ; i++)
+        if (st.answers[i]) out += std::string("  ") + kQuestions[i].ask + (st.answers[i] == 1 ? " yes" : " no") + "\n";
+    return out;
 }
 
 void reportTroubleshooter() {
@@ -200,13 +207,4 @@ void reportTroubleshooter() {
         ImGui::PopID();
         ImGui::Spacing();
     }
-}
-
-std::string reportTroubleshooterAnswers() {
-    std::string s;
-    for (int i = 0; i < kNumQ; i++) {
-        const int v = state().answers[i];
-        if (v != 0) s += std::string("  ") + kQuestions[i].ask + " " + (v == 1 ? "yes" : "no") + "\n";
-    }
-    return s;
 }

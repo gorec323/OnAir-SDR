@@ -67,6 +67,15 @@ int main(int argc, char** argv) {
     fs::create_directories(tmp, ec);
 
     // ---- messages and the version check
+    {
+        AvsPicture ok, big, wide, none;
+        static uint8_t px[1];
+        ok.w = 1920; ok.h = 1088; ok.data[0] = px;
+        big = ok; big.w = 8192; big.h = 8192;
+        wide = ok; wide.w = 100000;
+        none = ok; none.data[0] = nullptr;
+        CHECK(avsPictureSane(ok) && !avsPictureSane(big) && !avsPictureSane(wide) && !avsPictureSane(none), "picture size guard");
+    }
     CHECK(avsPlusAbiOk(60u << 16) && avsPlusAbiOk(63u << 16 | 5) && !avsPlusAbiOk(57u << 16) && !avsPlusAbiOk(70u << 16), "ABI check");
     {
         AvsPlusLibInfo none, found, ok;
@@ -138,6 +147,31 @@ int main(int argc, char** argv) {
         CHECK(firstKey, "the first picture was not marked as a key picture");
         d.flush();
         CHECK(!d.send(nullptr, 0, 0, false), "empty packet accepted");
+    }
+    // the add-on's decoder is never closed (#753, #743: the close function of a user FFmpeg crashed): the context is parked and the next open takes it back
+    {
+        size_t before = 0;
+        { AvsPlusDecoder d; CHECK(d.open(), "open for parking: %s", d.error().c_str()); before = avsPlusParkedContexts(); }   // an earlier parked context may have been taken
+        CHECK(avsPlusParkedContexts() == before + 1, "a destroyed decoder was not parked (%zu -> %zu)", before, avsPlusParkedContexts());
+        { AvsPlusDecoder d; CHECK(d.open(), "reopen: %s", d.error().c_str()); CHECK(avsPlusParkedContexts() == before, "the parked context was not reused (%zu)", avsPlusParkedContexts()); }
+    }
+
+    // contexts are never closed, so a stream with endless "new formats" must not open them without end
+    {
+        auto header = [](int profile, int w) {   // an AVS sequence header, w x 576
+            return std::vector<uint8_t>{0, 0, 1, 0xB0, (uint8_t)profile, 0x40, (uint8_t)(w >> 7), (uint8_t)(w << 1), (uint8_t)(576 >> 5), (uint8_t)(576 << 3), 0};
+        };
+        {
+            AvsPlusDecoder d;
+            CHECK(d.open(), "open for the context limit: %s", d.error().c_str());
+            const size_t before = avsPlusParkedContexts();
+            for (int i = 0; i < 40; i++) { const auto h = header(0x11, 100 + i); d.send(h.data(), h.size(), INT64_MIN, false); }
+            CHECK(avsPlusParkedContexts() == before, "an unknown profile seen once changed the context (%zu -> %zu)", before, avsPlusParkedContexts());
+            for (int i = 0; i < 40; i++) { const auto h = header(0x48, 200 + i); d.send(h.data(), h.size(), INT64_MIN, false); }
+        }
+        CHECK(avsPlusParkedContexts() <= 8, "%zu contexts from one bad stream", avsPlusParkedContexts());
+        AvsPlusDecoder d;
+        CHECK(d.open(), "open at the context limit: %s", d.error().c_str());
     }
 
     // ---- hot pickup: the folder is empty when the player looks, the libraries arrive later

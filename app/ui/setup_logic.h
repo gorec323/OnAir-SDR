@@ -399,7 +399,7 @@ inline std::vector<Starter> starterPresets(unsigned bits, const Derived& d) {
     }
     return v;
 }
-// the Interest bits that match the old learn::Goal bits, so the hands-on lessons follow the interests
+// the Interest bits as learn::Goal bits (the antenna tips)
 inline unsigned goalBitsFor(unsigned bits) {
     unsigned g = 0;
     if (bits & (1u << IntFm)) g |= 1u << learn::GoalListen;
@@ -451,7 +451,7 @@ inline const char* radioHelpUrl(const std::string& board, const std::string& nam
         {"nrsp", "https://www.sdrplay.com/nrsp-st/"},
     };
     for (const R& r : k) if (b.find(r.key) != std::string::npos) return r.url;
-    return "https://github.com/adswill/OnAir/blob/main/DEVICES.md";
+    return "https://github.com/adswill/OnAir-SDR/blob/main/DEVICES.md";
 }
 
 // ---- who gets the wizard ----

@@ -5,20 +5,21 @@
 // correction, direct sampling, notch filters, gain modes, ...), only those the selected radio has. The values live in a.tune.radio, are
 // saved per radio (app_state.cpp: syncRadioSettings / saveRadioSettings) and reach a running radio at once (a retune); one that takes
 // effect when the radio is opened restarts a running receiver. A value set back to its default is dropped, so the driver does what it always did.
+#include "dect2/common/exit_stop.h"
 #include "../app.h"
 #include "../ui/ui_common.h"
+#include "dect2/common/thread_name.h"
+#include <atomic>
+#include <mutex>
+#include <set>
+#include <thread>
 #include "dect2/source/converter.h"
 #include "dect2/selfcal/selfcal.h"
 #include "dect2/selfcal/ppmcal.h"
 #include "dect2/source/icom_r8600.h"
-#include "dect2/common/thread_name.h"
 #include "dect2/sweep/station_health.h"
-#include <atomic>
 #include <cmath>
 #include <map>
-#include <mutex>
-#include <set>
-#include <thread>
 
 namespace {
 
@@ -77,16 +78,16 @@ bool settingRow(const RadioSetting& r, std::string& v, bool vertical) {
         break;
     }
     case RadioSetting::Text: {
-        // typed text is taken when the field is left (not at every key), as the numbers are; a password is shown as dots
+        // typed text is taken when the field is left (not at every key)
         static std::map<std::string, std::string> editing;
         auto it = editing.find(r.key);
         const std::string shown = it != editing.end() ? it->second : cur;
-        std::vector<char> buf(512, 0);
-        snprintf(buf.data(), buf.size(), "%s", shown.c_str());
         ImGui::TextDisabled("%s", r.label.c_str());
         if (ImGui::IsItemHovered() && !r.help.empty()) ImGui::SetTooltip("%s", r.help.c_str());
+        char buf[512];
+        snprintf(buf, sizeof buf, "%s", shown.c_str());
         ImGui::SetNextItemWidth(w);
-        if (ImGui::InputText("##v", buf.data(), buf.size(), r.secret ? ImGuiInputTextFlags_Password : 0)) editing[r.key] = buf.data();
+        if (ImGui::InputText("##v", buf, sizeof buf, r.secret ? ImGuiInputTextFlags_Password : 0)) editing[r.key] = buf;
         it = editing.find(r.key);
         if (it != editing.end() && !ImGui::IsItemActive()) {
             if (it->second != cur) { v = it->second; changed = true; }
@@ -311,6 +312,7 @@ void carrierStop() {
     if (s.th.joinable()) s.th.join();
     s.running = false;
 }
+const dect2::exitstop::AtExit gCarrierStop(carrierStop);
 
 void carrierStart(App& a) {
     CarrierCal& s = carrierCal();
@@ -545,7 +547,7 @@ bool calibrateDialog(App& a, const DeviceInfo& d) {
 
 }   // namespace
 
-// Tools > Calibrate frequency: opens the dialog; calibrateFrequencyDraw() (once per frame, draw_ui.cpp) draws it for the selected radio
+// Analyse > Calibrate frequency: opens the dialog; calibrateFrequencyDraw() (once per frame, draw_ui.cpp) draws it for the selected radio
 void calibrateFrequencyOpen(App&) { cal().open = true; }
 void calibrateFrequencyDraw(App& a) {
     if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size()) { cal().open = false; return; }
@@ -578,7 +580,7 @@ static void icomFirmwareUi(App& a) {
             if (noteOk) a.devicesDirty = true;
         }
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Choose IC-R8600_usb_iq.spt (or spt_seq.json). OnAir converts it, checks its SHA-256 and keeps a copy in your OnAir folder."));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Choose IC-R8600_usb_iq.spt (or spt_seq.json). OnAir SDR converts it, checks its SHA-256 and keeps a copy in your OnAir SDR folder."));
     ImGui::SameLine();
     if (ImGui::SmallButton("?##icomfw")) ImGui::OpenPopup("icomfwhelp");
     if (ImGui::BeginPopup("icomfwhelp")) {
@@ -586,19 +588,19 @@ static void icomFirmwareUi(App& a) {
         ImGui::TextUnformatted(tr("Icom IC-R8600 (I/Q)"));
         ImGui::Separator();
         ImGui::TextWrapped("%s", tr("The I/Q OUT USB port of the IC-R8600 has no program of its own: it needs Icom's firmware each time it is plugged in. "
-                                    "OnAir cannot include it (it is Icom's), so you bring the file once."));
+                                    "OnAir SDR cannot include it (it is Icom's), so you bring the file once."));
         ImGui::Spacing();
         ImGui::TextDisabled("%s", tr("Where to get it"));
         ImGui::TextWrapped("%s", tr("Install Icom's free \"USB I/Q Package for HDSDR\" on a Windows PC. It puts IC-R8600_usb_iq.spt in "
                                     "C:\\Windows\\System32\\IC-R8600\\ . Copy that file to this computer and choose Import Icom firmware."));
         ImGui::Spacing();
-        ImGui::TextDisabled("%s", tr("What OnAir does"));
-        ImGui::TextWrapped("%s", tr("It converts the file, checks it against the Icom package (SHA-256), keeps a copy in your OnAir folder and writes it into the "
+        ImGui::TextDisabled("%s", tr("What OnAir SDR does"));
+        ImGui::TextWrapped("%s", tr("It converts the file, checks it against the Icom package (SHA-256), keeps a copy in your OnAir SDR folder and writes it into the "
                                     "radio's USB RAM when you start (nothing is flashed to the radio). Connect the I/Q OUT USB port, not the control port. Receive only."));
         ImGui::Spacing();
         ImGui::TextDisabled("%s", tr("Windows, Linux"));
         ImGui::TextWrapped("%s", tr("Windows: install the WinUSB driver (Zadig) for USB IDs 0C26:0022 and 0C26:0023, and close HDSDR. "
-                                    "Linux: OnAir's udev rules cover both. This driver has not been tried on a real radio yet: please report how it goes."));
+                                    "Linux: OnAir SDR's udev rules cover both. This driver has not been tried on a real radio yet: please report how it goes."));
         ImGui::Spacing();
         ImGui::TextDisabled("%s", tr("Credit"));
         ImGui::TextWrapped("%s", tr("Driver written from the work of Topol (in collaboration with AI, MIT) and Pieter Ibelings (ic-r8600-usb-iq, MIT)."));
@@ -610,9 +612,9 @@ static void icomFirmwareUi(App& a) {
 
 void radioSettingsUi(App& a, bool vertical) {
     if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size()) return;
-    DeviceInfo& d = a.devices[a.devIdx];
+    DeviceInfo& d = a.devices[(size_t)a.devIdx];
     if (!d.isRadio()) return;
-    if (d.kind == DeviceInfo::Soapy) soapyLearnRanges(d);   // the driver's settings: known once the radio was opened (a start or the probe below)
+    if (d.kind == DeviceInfo::Soapy) soapyLearnRanges(d);   // the driver's settings are known once the radio was opened
     syncRadioSettings(a);
     int changedN = 0;
     for (const auto& r : d.settings) if (a.tune.radio.count(r.key)) changedN++;
@@ -630,8 +632,8 @@ void radioSettingsUi(App& a, bool vertical) {
         open = ImGui::BeginPopup("##radiosetpop");
     }
     static std::mutex probeMu;
-    static std::set<std::string> probedOk;      // radios where a probe succeeded: do not probe again
-    static std::set<std::string> probedTried;   // radios already tried while the panel stayed open (cleared on close so a failed probe retries next open)
+    static std::set<std::string> probedOk;      // radios where a probe succeeded: never probed again
+    static std::set<std::string> probedTried;   // tried while the panel stayed open; cleared on close so a failed probe retries
     if (!open) { probedTried.clear(); return; }
     bool restart = false, retune = false;
     for (const auto& r : d.settings) {
@@ -650,7 +652,7 @@ void radioSettingsUi(App& a, bool vertical) {
         char lb[48];
         if (cur > 1) snprintf(lb, sizeof lb, "%d x", cur); else snprintf(lb, sizeof lb, "%s", tr("Off"));
         ImGui::SetNextItemWidth(110 * gUi);
-        if (ImGui::BeginCombo(tr("Decimate in OnAir"), lb)) {
+        if (ImGui::BeginCombo(tr("Decimate in OnAir SDR"), lb)) {
             for (int v : kDec) {
                 char o[48];
                 if (v > 1) snprintf(o, sizeof o, "%d x", v); else snprintf(o, sizeof o, "%s", tr("Off"));
@@ -663,7 +665,7 @@ void radioSettingsUi(App& a, bool vertical) {
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", tr("The radio runs this many times faster than the mode asks, and OnAir filters the samples down to the mode's rate itself.\n"
+            ImGui::SetTooltip("%s", tr("The radio runs this many times faster than the mode asks, and OnAir SDR filters the samples down to the mode's rate itself.\n"
                                        "For radios that are poor at low sample rates (images, a weak anti-alias filter). Costs CPU and USB bandwidth;\n"
                                        "the radio's highest rate still applies. Off: the radio runs at the mode's rate."));
     }
@@ -681,24 +683,22 @@ void radioSettingsUi(App& a, bool vertical) {
         if (ImGui::InputFloat(tr("dBm offset (dB)"), &off, 0.5f, 5.f, "%+.1f")) setDbmOffset(a, std::max(-200.f, std::min(200.f, off)));
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Added to a level in dBFS to give dBm for this radio: feed a known signal into the antenna port and set the difference. Used when the spectrum shows dBm (Spectrum button on the plot)."));
     }
-    if (d.kind == DeviceInfo::Soapy && d.settings.size() <= 1) {
-        // Probe this SoapySDR device in the background when Radio settings is opened while stopped, so connection and driver
-        // settings (a host, a port, a password) can be edited before Play. A failed probe is retried the next time the panel opens.
+    if (d.kind == DeviceInfo::Soapy && d.settings.size() <= 1) {   // a host, a port or a password can be edited before Play
         static std::atomic<bool> probing{false};
-        const std::string pkey = d.serial.empty() ? d.soapyArgs : d.serial;
-        bool alreadyOk = false;
-        { std::lock_guard<std::mutex> lk(probeMu); alreadyOk = probedOk.count(pkey) > 0; }
-        if (!a.engine.running() && !probing.load() && !alreadyOk && !probedTried.count(pkey)) {
-            probedTried.insert(pkey);
+        const std::string key = d.serial.empty() ? d.soapyArgs : d.serial;
+        bool known;
+        { std::lock_guard<std::mutex> lk(probeMu); known = probedOk.count(key) > 0; }
+        if (!a.engine.running() && !probing.load() && !known && !probedTried.count(key)) {
+            probedTried.insert(key);
             probing = true;
             DeviceInfo copy = d;
-            dect2::namedThread("onair-probe", [copy, pkey] {
-                const bool ok = probeSoapyRanges(copy);
-                if (ok) { std::lock_guard<std::mutex> lk(probeMu); probedOk.insert(pkey); }
+            dect2::namedThread("onair-probe", [copy, key]() {
+                if (probeSoapyRanges(copy)) { std::lock_guard<std::mutex> lk(probeMu); probedOk.insert(key); }
                 probing = false;
             }).detach();
         }
-        ImGui::TextDisabled("%s", probing.load() ? tr("Loading driver settings...") : tr("The driver's own settings show up here\nonce this radio has been started."));
+        if (probing.load()) ImGui::TextDisabled("%s", tr("Loading driver settings..."));
+        else ImGui::TextDisabled("%s", tr("The driver's own settings show up here\nonce this radio has been started."));
     }
     if (vertical) ImGui::TreePop(); else ImGui::EndPopup();
     if (!a.engine.running()) return;   // the next start takes them

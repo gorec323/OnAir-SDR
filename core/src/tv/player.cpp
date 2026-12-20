@@ -81,7 +81,7 @@ std::string avsServiceMessage(int streamType, int profile, bool haveDecoder) {
     if (fam.empty()) return std::string();
     if (streamType == 0x42 && !avsNeverDecodable(streamType, profile) && haveDecoder) return std::string();
     if ((streamType == 0xD2 || streamType == 0xD4) && haveDecoder) return std::string();
-    return "Video: " + fam + " (OnAir cannot decode this video) \xE2\x80\x94 audio, subtitles and data still work";
+    return "Video: " + fam + " (OnAir SDR cannot decode this video) \xE2\x80\x94 audio, subtitles and data still work";
 }
 
 using Clock = std::chrono::steady_clock;
@@ -189,13 +189,15 @@ void Player::push(const uint8_t* pk, size_t n, const TsSnapshot& snap) {
         for (const TsStream& st : sv.streams) if (st.codec == "DRA" && !st.scrambled) { esPid_ = st.pid; esCodec_ = st.codec; break; }
         if (esPid_ < 0) for (const TsStream& st : sv.streams) if ((st.codec == "MPEG audio" || st.codec == "MPEG-1 audio") && !st.scrambled) { esPid_ = st.pid; esCodec_ = st.codec; break; } }
     static uint64_t calls = 0, passed = 0;
-    uint8_t out[188];
+    uint8_t outs[376];
     for (const TsService& sv : snap.services) if (sv.id == sid_) pcrPid_ = sv.pcrPid;
     const bool rec = recWriter_.isOpen();
     std::vector<uint8_t> recBuf;
     for (size_t i = 0; i < n; i++) {
-        if (rec && recFilter_.process(pk + i * 188, &snap, out)) recBuf.insert(recBuf.end(), out, out + 188);
-        if (filter_.process(pk + i * 188, &snap, out)) {
+        if (rec) { const int k = recFilter_.processAll(pk + i * 188, &snap, outs); recBuf.insert(recBuf.end(), outs, outs + 188 * k); }
+        const int got = filter_.processAll(pk + i * 188, &snap, outs);
+        for (int q = 0; q < got; q++) {
+            const uint8_t* out = outs + 188 * q;
             double pcr;
             const int pid = ((out[1] & 0x1F) << 8) | out[2];
             if (pid == pcrPid_ && tsPcrSeconds(out, pcr)) {
@@ -1140,7 +1142,7 @@ void Player::threadMain() {
                 while (avf && avd->receive(pic)) {
                     if (pic.format != AV_PIX_FMT_YUV420P && pic.format != AV_PIX_FMT_YUVJ420P) {
                         std::lock_guard<std::mutex> lk(I.smu);
-                        I.st.videoNote = "AVS+ video: the add-on gave a picture format OnAir does not handle (" + std::to_string(pic.format) + ")";
+                        I.st.videoNote = "AVS+ video: the add-on gave a picture format OnAir SDR does not handle (" + std::to_string(pic.format) + ")";
                         break;
                     }
                     for (int k = 0; k < 4; k++) { avf->data[k] = const_cast<uint8_t*>(pic.data[k]); avf->linesize[k] = pic.linesize[k]; }

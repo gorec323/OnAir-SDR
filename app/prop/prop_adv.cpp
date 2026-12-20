@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Tools > Propagation, Advanced mode: every input of the model (transmitter, receiver chain and SDR, path, ionosphere, atmosphere, terrain),
+// Analyse > Propagation, Advanced mode: every input of the model (transmitter, receiver chain and SDR, path, ionosphere, atmosphere, terrain),
 // the link budget term by term with an explanation on each, sweeps (signal vs distance, range vs power and frequency, the HF MUF over the
 // day), CSV export and a second scenario to compare. See prop_ui.cpp for the window, the worker and the map.
+#include "dect2/common/incognito.h"
+#include "../ui/typography.h"
 #include "prop_internal.h"
 #include "../gfx/plot.h"
 #include "../platform/platform.h"
@@ -22,7 +24,7 @@ namespace {
 const char* kPol = "vertical\0horizontal\0circular (right)\0circular (left)\0";
 
 void section(const char* title, bool open, void (*body)(State&, pr::Scenario&)) {
-    if (ImGui::CollapsingHeader(title, open ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
+    if (typo::collapsingHeader(title, open ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
         ImGui::PushID(title);
         body(st(), cur());
         ImGui::PopID();
@@ -122,7 +124,7 @@ void signalSection(State& S, pr::Scenario& s) {
             if (ImGui::Selectable(m.name, cm == &m)) s.decodeMode = m.id;
         ImGui::EndCombo();
     }
-    ImGui::SetItemTooltip("%s", "Pick an OnAir mode: the SNR it needs (measured by OnAir's own sensitivity sweep, docs/SENSITIVITY.md) and its bandwidth "
+    ImGui::SetItemTooltip("%s", "Pick an OnAir SDR mode: the SNR it needs (measured by OnAir SDR's own sensitivity sweep, docs/SENSITIVITY.md) and its bandwidth "
                                 "replace the two fields below, so the map and the margin answer 'will this mode decode here?'.");
     if (cm) {
         enumCombo("Channel", &s.decodeCondition, "clean (white noise)\0real radio (offsets, echo, phase noise)\0mobile fading (TU6)\0",
@@ -297,7 +299,7 @@ void startTileDownload(State& S, const pr::Scenario& s) {
             if (fs::exists(P(f), ec) && fs::file_size(P(f), ec) > 1000) { files.push_back(f); have++; continue; }
             { std::lock_guard<std::mutex> lk(T.dlMu); T.dlMsg = "downloading " + pr::demTileName(t.first, t.second) + "..."; }
             if (plat::fetchUrl(pr::demTileUrl(t.first, t.second), f, "OnAir")) { files.push_back(f); ok++; }
-            else { fs::remove(P(f), ec); bad++; }
+            else { dect2::saveRemove(P(f), ec); bad++; }
         }
         char b[200];
         std::snprintf(b, sizeof b, "%d tile(s) downloaded, %d already here%s", ok, have,
@@ -328,7 +330,7 @@ void terrainSection(State& S, pr::Scenario& s) {
     if (ImGui::SmallButton("Download elevation tiles")) startTileDownload(S, s);
     ImGui::EndDisabled();
     ImGui::SetItemTooltip("%s", "Downloads the public 'Terrain Tiles' (SRTM-based, 1 arc-second, open data on Amazon Web Services; about 3 to 15 MB a tile) "
-                                "into OnAir's data folder (terrain/), kept for next time. Only when you press this button; nothing is sent but the tile names.");
+                                "into OnAir SDR's data folder (terrain/), kept for next time. Only when you press this button; nothing is sent but the tile names.");
     { std::lock_guard<std::mutex> lk(S.dlMu); if (!S.dlMsg.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", S.dlMsg.c_str()); } }
     ImGui::TextDisabled("Elevation data: Terrain Tiles (Mapzen), NASA SRTM and contributors.");
     if (ImGui::SmallButton("Add elevation file...")) {
@@ -444,7 +446,7 @@ void exportCsv(const Result& r) {
     const auto a = pr::budget(r.p[0], qa);
     std::vector<pr::BudgetRow> b;
     if (r.compare) { budgetPoint(r, 1, qb, wb); b = pr::budget(r.p[1], qb); }
-    std::string s = "# OnAir propagation: link budget at " + wa + "\n" + pr::budgetCsv(a, r.compare ? &b : nullptr);
+    std::string s = "# OnAir SDR propagation: link budget at " + wa + "\n" + pr::budgetCsv(a, r.compare ? &b : nullptr);
     if (r.sweeps) {
         for (int i = 0; i < (r.compare ? 2 : 1); i++) {
             s += std::string("\n# sweeps") + (r.compare ? (i ? " B" : " A") : "") + "\n";

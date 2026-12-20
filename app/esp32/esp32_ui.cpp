@@ -4,7 +4,9 @@
 // Tools > "nRF24 / ESP32 radio": an ESP32 board (with an nRF24L01+ module on its SPI bus) on a USB serial port as a receiver and, behind the Arm switch,
 // a transmitter. Receive first: nRF24 packets, BLE advertising, WiFi networks / clients / signal / channel load (observation only). Every parameter is under
 // Advanced. The driver is core/src/esp32; the firmware is firmware/esp32. Untested on a real board (docs/ESP32-NRF24-DESIGN.md).
+#include "dect2/common/exit_stop.h"
 #include "app.h"
+#include "../ui/typography.h"
 #include "state/receivers.h"
 #include "i18n/i18n.h"
 #include "dect2/common/time_fmt.h"
@@ -46,6 +48,7 @@ struct State {
     bool scanned = false, advOpen = false;
 };
 State S;
+const dect2::exitstop::AtExit gStop([] { if (S.th.joinable()) S.th.join(); });
 
 void say(const std::string& m) { std::lock_guard<std::mutex> l(S.mu); S.msg = m; }
 std::string said() { std::lock_guard<std::mutex> l(S.mu); return S.msg; }
@@ -278,7 +281,7 @@ void advancedBody(const Snapshot& sn, bool connected) {
         ImGui::SetNextItemWidth(120 * gUi); ImGui::InputInt(tr("Payload length (0 = dynamic, 1-32)"), &S.nrf.payloadLen); S.nrf.payloadLen = std::max(0, std::min(32, S.nrf.payloadLen));
         ImGui::SetNextItemWidth(120 * gUi); ImGui::Combo(tr("Power"), &S.nrf.power, "-18 dBm\0" "-12 dBm\0" "-6 dBm\0" "0 dBm\0");
         ImGui::Checkbox(tr("Promiscuous (find unknown addresses)"), &S.nrf.promiscuous);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The chip is set to a 2-byte address with no CRC and the raw bytes are searched for frames by OnAir. Sees much less than the SDR mode: only frames the chip's matcher lets through."));
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The chip is set to a 2-byte address with no CRC and the raw bytes are searched for frames by OnAir SDR. Sees much less than the SDR mode: only frames the chip's matcher lets through."));
     } else if (S.kind == 1) {
         ImGui::SetNextItemWidth(120 * gUi); ImGui::Combo(tr("Mode"), &S.wifiMode, "Listen (promiscuous)\0" "Scan (active)\0");
         ImGui::SetNextItemWidth(120 * gUi); ImGui::InputInt(tr("Channel (0 = hop)"), &S.wifi.channel); S.wifi.channel = std::max(0, std::min(14, S.wifi.channel));
@@ -330,7 +333,7 @@ void advancedBody(const Snapshot& sn, bool connected) {
 }
 
 void advanced(const Snapshot& sn, bool connected) {
-    S.advOpen = ImGui::CollapsingHeader(trw("Advanced"));
+    S.advOpen = typo::collapsingHeader(trw("Advanced"));
     if (!S.advOpen) return;
     ImGui::BeginChild("##e32adv", ImVec2(0, 0));
     advancedBody(sn, connected);

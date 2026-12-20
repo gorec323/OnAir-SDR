@@ -12,6 +12,7 @@
 #include "dect2/airband/airband_gen.h"
 #include "dect2/airband/airband_mil.h"
 #include "airband/airport_ui.h"
+#include "airband/name_cell.h"
 #include "dect2/airband/airband_store.h"
 #include "dect2/airband/airband_blacklist.h"
 #include "dect2/airband/airband_tel.h"
@@ -34,7 +35,6 @@ struct State {
     bool loaded = false;
     std::vector<dect2::AirbandChannel> chans;
     float squelch = 6, hang = 0.5f;
-    bool nrOn = false; float nrStr = 80;   // neural noise remover
     bool scan = false, hold = false;
     bool autoOn = true, hopOn = true;    // 4.5: open what keys up by itself, hop across the whole band (no list needed)
     bool hopBusy = false; double hopMhz = 0;   // the last move the scanner made by itself: why (busy / next) and where (MHz)
@@ -80,7 +80,6 @@ void save() {
     d.setD("airSquelch", S.squelch); d.setD("airHang", S.hang); d.setB("airScan", S.scan);
     S.defaultList = false;
     d.setB("airHold", S.hold); d.setB("airOnlyActive", S.onlyActive);
-    d.setB("airNr", S.nrOn); d.setD("airNrStr", S.nrStr);
     d.setB("airAuto", S.autoOn); d.setB("airHop", S.hopOn);
     d.setS("airBlack", dect2::airbandBlacklistEncode(S.black));
     d.flush();
@@ -100,7 +99,6 @@ void load(const App& a) {
     }
     S.hold = d.getB("airHold", false); S.onlyActive = d.getB("airOnlyActive", false);
     S.squelch = (float)d.getD("airSquelch", 6); S.hang = (float)d.getD("airHang", 0.5); S.scan = d.getB("airScan", false);
-    S.nrOn = d.getB("airNr", false); S.nrStr = (float)std::clamp(d.getD("airNrStr", 80), 0.0, 100.0);
     S.rec = d.getB("airRecEach", false);
     S.autoOn = d.getB("airAuto", true); S.hopOn = d.getB("airHop", true);
     S.black = dect2::airbandBlacklistDecode(d.getS("airBlack", ""));
@@ -186,16 +184,6 @@ void controls(App& a) {
     ImGui::SetNextItemWidth(110 * gUi);
     ImGui::SliderFloat("##airhang", &S.hang, 0.f, 3.f, "%.1f s");
     if (ImGui::IsItemDeactivatedAfterEdit()) save();
-    flowNext(12 * gUi);
-    if (ImGui::Checkbox(tr("Noise remover (neural)##airnr"), &S.nrOn)) save();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Speech only; do not use on music or data modes."));
-    if (S.nrOn) {
-        ImGui::SameLine(0, 5 * gUi);
-        ImGui::SetNextItemWidth(90 * gUi);
-        ImGui::SliderFloat("##airnrs", &S.nrStr, 0.f, 100.f, "%.0f%%");
-        if (ImGui::IsItemDeactivatedAfterEdit()) save();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Mix of cleaned and original audio: right removes more noise, left keeps more of the original. Adds about 20 ms of delay."));
-    }
     flowNext(12 * gUi);
     if (live(a)) {
         const auto& t = a.rx.airband;
@@ -315,8 +303,32 @@ void captureBanner(App& a) {
     flowEnd();
 }
 
+// #896: one line that says what plays and why (listed, or a carrier off the list that the scanner opened), with one click to keep an
+// off-list station in the list
+void playingLine(App& a) {
+    if (!live(a)) return;
+    const auto& t = a.rx.airband;
+    const dect2::AirbandChannelState* p = nullptr;
+    for (const auto& c : t.channels) if (c.playing && c.open && (!p || c.snrDb > p->snrDb)) p = &c;
+    if (!p) { ImGui::TextDisabled("%s", tr("Quiet: nobody is talking in the capture now")); return; }
+    char b[200];
+    if (p->autoAdded) snprintf(b, sizeof b, tr("Playing %s (off the list)"), p->name.c_str());
+    else snprintf(b, sizeof b, tr("Playing %s (%s, listed)"), p->name.c_str(), p->label.empty() ? tr("no name") : p->label.c_str());
+    ImGui::TextColored(pal::okGreen(), "%s", b);
+    if (p->autoAdded) {
+        ImGui::SameLine();
+        char id[64];
+        snprintf(id, sizeof id, "%s##airkeep", tr("Add to the list"));
+        if (ImGui::SmallButton(id)) {
+            dect2::AirbandChannel c; c.freqHz = p->freqHz; c.is833 = p->is833;
+            applyChannels({c}, false);
+        }
+    }
+}
+
 void channelView(App& a) {
     controls(a);
+    playingLine(a);
     airportSection(a, applyChannels);
     addRow(a);
     ImGui::Spacing();
@@ -374,22 +386,10 @@ void channelView(App& a) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%.4f MHz, %s spacing", c.freqHz / 1e6, c.is833 ? "8.33 kHz" : "25 kHz");
         ImGui::SameLine(); ImGui::TextDisabled("%s", c.is833 ? "8.33" : "25");
         ImGui::TableNextColumn();
-        if (S.editing == (int)i) {
-            // the field takes the keys at once; Enter or a click elsewhere keeps the name, Escape drops it, right-click removes the
-            // channel. Before, the field stayed open after a click elsewhere and the row could then not be removed or edited (#148).
-            ImGui::SetNextItemWidth(100 * gUi);
-            if (S.editFocus) { ImGui::SetKeyboardFocusHere(); S.editFocus = false; }
-            ImGui::InputText("##ed", S.editLabel, sizeof S.editLabel);
-            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) remove = (int)i;
-            else if (ImGui::IsItemDeactivated()) {
-                if (!ImGui::IsKeyPressed(ImGuiKey_Escape)) { c.label = S.editLabel; save(); }
-                S.editing = -1;
-            } else if (!ImGui::IsItemActive() && !ImGui::IsItemHovered() && ImGui::IsMouseClicked(0)) S.editing = -1;
-        } else {
-            ImGui::TextUnformatted(c.label.empty() ? "-" : c.label.c_str());
-            if (ImGui::IsItemClicked()) { S.editing = (int)i; S.editFocus = true; snprintf(S.editLabel, sizeof S.editLabel, "%s", c.label.c_str()); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to rename; right-click to remove the channel.");
-            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) remove = (int)i;
+        switch (airui::nameCell(c.label, (int)i, S.editing, S.editFocus, S.editLabel, sizeof S.editLabel, 110 * gUi)) {
+            case airui::NameAct::Remove: remove = (int)i; break;
+            case airui::NameAct::Renamed: save(); break;
+            case airui::NameAct::None: break;
         }
         ImGui::TableNextColumn();
         {
@@ -617,7 +617,6 @@ void tick(App& a) {
     const bool run = a.engine.running() && a.rx.standard == 27;
     if (!a.engine.running()) { if (S.wasRunning && S.clips) S.clips->flush(); S.wasRunning = false; return; }
     dect2::AirbandReceiver& r = a.engine.airband();
-    r.setNoiseRemover(S.nrOn, S.nrStr / 100.f);
     if (!S.wasRunning || S.dirty) {
         r.setAuto(S.autoOn); r.setHop(S.hopOn); r.setBlacklist(S.black);
         if (!S.wasRunning && !S.learnSaved.empty()) r.setLearnedState(S.learnSaved);

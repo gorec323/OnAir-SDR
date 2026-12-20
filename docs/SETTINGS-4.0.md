@@ -48,7 +48,7 @@ a scope and up to two keys. The code asks `inputmap::pressed(Action)` instead of
 | Setting | Where it acts |
 |---|---|
 | Start-up mode / frequency | `settingsStartup()` after the preferences, `settingsFrame()` on frame 2 (a plain start only; start flags win) |
-| Start the receiver when OnAir starts | `settingsFrame()` at frame 30, the last radio, only when it is a radio |
+| Start the receiver when OnAir SDR starts | `settingsFrame()` at frame 30, the last radio, only when it is a radio |
 | After a crash, restore the last session | `workspaceSessionStart()` is not offered (Never) or answered at once (Always) |
 | Confirm before quitting | the window close is held back and a dialog asks (button, Alt+F4, File > Exit) |
 | IQ file name | `dect2::setRecordingNamePattern()` (core/src/source/iq_record.cpp); empty keeps the 3.9 name |
@@ -86,7 +86,6 @@ a scope and up to two keys. The code asks `inputmap::pressed(Action)` instead of
 | Key | Setting | Kind | Default | 4.0 |
 |---|---|---|---|---|
 | `uiLang` | Language | Custom |  |  |
-| `easyMode` | Easy mode | Custom |  |  |
 | `regionPreset` | Region preset | Custom |  |  |
 | `setupRun` | First-run setup | Link |  |  |
 | `modeVisLink` | Modes shown | Link |  |  |
@@ -103,13 +102,8 @@ a scope and up to two keys. The code asks `inputmap::pressed(Action)` instead of
 
 | Key | Setting | Kind | Default | 4.0 |
 |---|---|---|---|---|
-| `uiTheme` | Colour palette | Choice | Dev A (graphite) |  |
 | `themeMode` | Light or high contrast | Custom |  |  |
-| `accent` | Own accent colour | Custom |  |  |
-| `uiVariant` | Layout of the interface | Choice | Sidebar |  |
-| `layoutUnified` | Unified layout | Bool | off |  |
 | `uiTextScale` | Text size | Float | 1 |  |
-| `uiTypography` | Font look | Custom |  |  |
 | `restoreView` | Restore the default view | Custom |  |  |
 | `touchUi` | Touch interface | Bool | off |  |
 | `touchScale` | Touch text size | Float | 1.35 |  |

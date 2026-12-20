@@ -45,7 +45,7 @@ std::string eEmptyMount() { return DIAG_TEXT(878997, "The NTRIP caster address o
 std::string eListFail(const std::string& host, const std::string& why) { return DIAG_TEXT(404728, "The list of mountpoints could not be read from the NTRIP caster %s (%s).", host.c_str(), why.c_str()); }
 std::string eUnreachable(const std::string& host, const std::string& why) { return DIAG_TEXT(189849, "The NTRIP caster %s could not be reached (%s), so no correction stream is running.", host.c_str(), why.c_str()); }
 std::string eClosedEarly(const std::string& host) { return DIAG_TEXT(478933, "The NTRIP caster %s closed the connection before it answered, so no correction stream is running.", host.c_str()); }
-std::string eNotNtrip(const std::string& host) { return DIAG_TEXT(423702, "The NTRIP caster %s did not answer like an NTRIP server (the port may need TLS, which OnAir does not support).", host.c_str()); }
+std::string eNotNtrip(const std::string& host) { return DIAG_TEXT(423702, "The NTRIP caster %s did not answer like an NTRIP server (the port may need TLS, which OnAir SDR does not support).", host.c_str()); }
 std::string eRefused(const std::string& host) { return DIAG_TEXT(351527, "The NTRIP caster %s refused the user name or password.", host.c_str()); }
 std::string eListStatus(const std::string& host, const std::string& st) { return DIAG_TEXT(352066, "The NTRIP caster %s answered \"%s\" instead of its list of mountpoints.", host.c_str(), st.c_str()); }
 std::string eListEmpty(const std::string& host) { return DIAG_TEXT(256353, "The NTRIP caster %s sent no usable list of mountpoints.", host.c_str()); }
@@ -71,7 +71,7 @@ int parseHead(const std::string& b, Head& h) {
     h = Head{};
     if (b.compare(0, 10, "ICY 200 OK") == 0) {
         const size_t e = b.find("\r\n");
-        if (e == std::string::npos) return 0;
+        if (e == std::string::npos) { if (b.size() > 16384) { h.notNtrip = true; return 1; } return 0; }
         h.ok = h.icy = true; h.statusLine = b.substr(0, e); h.consumed = e + 2;
         return 1;
     }
@@ -83,7 +83,7 @@ int parseHead(const std::string& b, Head& h) {
     }
     if (b.compare(0, 5, "ERROR") == 0) {
         const size_t e = b.find("\r\n");
-        if (e == std::string::npos) return 0;
+        if (e == std::string::npos) { if (b.size() > 16384) { h.notNtrip = true; return 1; } return 0; }
         h.refused = lower(b).find("password") != std::string::npos || lower(b).find("unauthor") != std::string::npos;
         h.statusLine = b.substr(0, e); h.consumed = e + 2;
         return 1;
@@ -323,12 +323,11 @@ void Client::run(Config c) {
     auto lastGga = Clock::now() - std::chrono::hours(1);
     std::string rest = buf.substr(h.consumed);
     std::string data;
-    bool first = true;
     while (!stop_) {
         long long k = 0;
-        if (first && !rest.empty() && rest.size() <= sizeof tmp) { k = (long long)rest.size(); std::copy(rest.begin(), rest.end(), tmp); }
+        // the body bytes that arrived with the header are processed first, in blocks of at most sizeof tmp (none are dropped)
+        if (!rest.empty()) { const size_t m = std::min(rest.size(), sizeof tmp); k = (long long)m; std::copy(rest.begin(), rest.begin() + (std::ptrdiff_t)m, tmp); rest.erase(0, m); }
         else k = recvSome(s, tmp, sizeof tmp);
-        first = false;
         if (k > 0) {
             lastData = Clock::now();
             const uint8_t* p = tmp; size_t n = (size_t)k;

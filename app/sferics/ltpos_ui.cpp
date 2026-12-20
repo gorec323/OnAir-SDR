@@ -12,9 +12,9 @@
 #include "dect2/sferics/ltpos_rx.h"
 #include "i18n/i18n.h"
 #include "platform/platform.h"
+#include "ui/kit/mode_panel.h"
 #include "ui/kit/kit.h"
 #include "ui/kit/mode_frame.h"
-#include "ui/kit/mode_panel.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -267,7 +267,7 @@ void strikesList(App& a) {
 
 void intro() {
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", tr("Several OnAir stations with radios time the same lightning crackle; one of them, the server, finds the strike from the differences in arrival time. "
+    ImGui::TextDisabled("%s", tr("Several OnAir SDR stations with radios time the same lightning crackle; one of them, the server, finds the strike from the differences in arrival time. "
                                  "It needs timing to a microsecond at each station: a GPS-disciplined radio, or a VLF / LF time reference all stations can receive. Tune the band with the reference in it (around 20 to 60 kHz) and pick a role under the decoder options. Receive only."));
     ImGui::PopTextWrapPos();
 }
@@ -280,15 +280,6 @@ void tab(App& a) {
     if (!live(a)) { notRunning(a); return; }
     modepanel::panes({{"##ltclk", tr("This station"), [&a] { clockPane(a); }, 1.f, 280.f},
                       {"##ltmap", tr("Map"), [&a] { mapPane(a); }, 2.f, 340.f}}, 340.f);
-}
-
-void command(App& a) {
-    load();
-    kit::modeHeader({790, "Lightning position", live(a) ? 1 : a.engine.running() ? 2 : 0, -1000.f, a.freqMhz * 1e6});
-    if (!live(a)) { intro(); notRunning(a); return; }
-    modepanel::panes({{"##ltmap2", tr("Map"), [&a] { mapPane(a); }, 2.f, 340.f},
-                      {"##ltclk2", tr("Timing"), [&a] { clockPane(a); }, 1.f, 260.f},
-                      {"##ltst2", tr("Stations"), [&a] { stationsPane(a); }, 1.f, 260.f}}, 300.f);
 }
 
 void receiver(App& a) {
@@ -332,7 +323,7 @@ void decoder(App& a, bool&) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The same key on every station: packets are signed with it and anything else is dropped. Nothing is sent anywhere but to the server you name."));
         ImGui::SetNextItemWidth(std::min(190 * gUi, ImGui::GetContentRegionAvail().x));
         ch |= ImGui::InputTextWithHint("##ltname", tr("station name"), S.name, sizeof S.name);
-        if (!receiverLocationSet()) { ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1), "%s", tr("Set this station's position in View > Map: nothing is sent without it.")); ImGui::PopTextWrapPos(); }
+        if (!receiverLocationSet()) { ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1), "%s", tr("Set this station's position in Decode > Map: nothing is sent without it.")); ImGui::PopTextWrapPos(); }
     }
     ImGui::TextDisabled("%s", tr("THRESHOLD")); ImGui::SameLine(0, 5 * gUi);
     ImGui::SetNextItemWidth(std::min(100 * gUi, ImGui::GetContentRegionAvail().x));
@@ -447,5 +438,4 @@ const ModeUi kLtposUi = {
     .decoder = decoder,
     .synth = synth,
     .tick = tick,
-    .command = command,
 };

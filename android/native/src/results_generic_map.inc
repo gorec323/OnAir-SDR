@@ -29,8 +29,10 @@ case 11: {
     cardIf(o, "Msc Qam", t.mscQam);
     cardIf(o, "Sdc Qam", t.sdcQam);
     cardIf(o, "Prot A", t.protA);
-    { Table tb({"Short Id", "Label", "Language Name", "Country", "Programme Name", "Codec Text", "App Name", "App Mode"}); int n = 0; for (auto it = t.services.rbegin(); it != t.services.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.shortId), cell(e.label), cell(e.languageName), cell(e.country), cell(e.programmeName), cell(e.codecText), cell(e.appName), cell(e.appMode)}); } if (n) addTable(o, "Services", tb); }
-    { Table tb({"Khz", "Kind", "Short Id Mask", "Region Id", "Schedule Id", "Short Id", "Other Id", "Dab Channel"}); int n = 0; for (auto it = t.altFreqs.rbegin(); it != t.altFreqs.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.khz), cell(e.kind), cell(e.shortIdMask), cell(e.regionId), cell(e.scheduleId), cell(e.shortId), cell(e.otherId), cell(e.dabChannel)}); } if (n) addTable(o, "Alt Freqs", tb); }
+    { Table tb({"Label", "Language Name", "Country", "Programme Name", "Text", "Codec Text", "App Name", "App Mode"}); int n = 0; for (auto it = t.services.rbegin(); it != t.services.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.label), cell(e.languageName), cell(e.country), cell(e.programmeName), cell(e.text), cell(e.codecText), cell(e.appName), cell(e.appMode)}); } if (n) addTable(o, "Services", tb); }
+    { Table tb({"Item"}); int n = 0; for (auto it = t.announcements.rbegin(); it != t.announcements.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e)}); } if (n) addTable(o, "Announcements", tb); }
+    { Table tb({"Item"}); int n = 0; for (auto it = t.unknownEntities.rbegin(); it != t.unknownEntities.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e)}); } if (n) addTable(o, "Unknown Entities", tb); }
+    { Table tb({"Item"}); int n = 0; for (auto it = t.regionTexts.rbegin(); it != t.regionTexts.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e)}); } if (n) addTable(o, "Region Texts", tb); }
     break;
 }
 case 13: {
@@ -229,6 +231,7 @@ case 42: {
     cardIf(o, "Peak Db", t.peakDb);
     cardIf(o, "Peak Offset Hz", t.peakOffsetHz);
     cardIf(o, "Power Db", t.powerDb);
+    { Table tb({"Lo Hz", "Hi Hz", "Bursts Per Sec", "Duty Pct", "Peak Db", "Avg Db", "Floor Db", "Windows"}); int n = 0; for (auto it = t.uplink.rbegin(); it != t.uplink.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.loHz), cell(e.hiHz), cell(e.burstsPerSec), cell(e.dutyPct), cell(e.peakDb), cell(e.avgDb), cell(e.floorDb), cell(e.windows)}); } if (n) addTable(o, "Uplink", tb); }
     break;
 }
 case 43: {
@@ -401,7 +404,7 @@ case 57: {
     cardIf(o, "Wifi Channel", t.wifiChannel);
     cardIf(o, "Ble Offset Hz", t.bleOffsetHz);
     cardIf(o, "Wifi Offset Hz", t.wifiOffsetHz);
-    { Table tb({"Mac", "Serial", "Session Id", "Caa Id", "Utm Id", "Ua Type", "Operator Id", "Self Id"}); int n = 0; for (auto it = t.drones.rbegin(); it != t.drones.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.mac), cell(e.serial), cell(e.sessionId), cell(e.caaId), cell(e.utmId), cell(e.uaType), cell(e.operatorId), cell(e.selfId)}); } if (n) addTable(o, "Drones", tb); }
+    { Table tb({"Mac", "Serial", "Session Id", "Caa Id", "Utm Id", "Operator Id", "Self Id", "Auth Hex"}); int n = 0; for (auto it = t.drones.rbegin(); it != t.drones.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.mac), cell(e.serial), cell(e.sessionId), cell(e.caaId), cell(e.utmId), cell(e.operatorId), cell(e.selfId), cell(e.authHex)}); } if (n) addTable(o, "Drones", tb); }
     { Table tb({"Wall Time", "Sec", "Transport", "Channel", "Mac", "Type", "Rssi", "Info"}); int n = 0; for (auto it = t.log.rbegin(); it != t.log.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.wallTime), cell(e.sec), cell(e.transport), cell(e.channel), cell(e.mac), cell(e.type), cell(e.rssi), cell(e.info)}); } if (n) addTable(o, "Log", tb); }
     break;
 }
@@ -1375,7 +1378,7 @@ case 149: {
     cardIf(o, "Center Hz", t.centerHz);
     { Table tb({"Time Sec", "Proto", "Hex", "Note", "Level Db"}); int n = 0; for (auto it = t.log.rbegin(); it != t.log.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.timeSec), cell(e.proto), cell(e.hex), cell(e.note), cell(e.levelDb)}); } if (n) addTable(o, "Log", tb); }
     { Table tb({"Uid", "Type", "Atqa", "Sak", "Ats", "First Seen", "Last Seen", "Seen Count"}); int n = 0; for (auto it = t.tags.rbegin(); it != t.tags.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.uid), cell(e.type), cell(e.atqa), cell(e.sak), cell(e.ats), cell(e.firstSeen), cell(e.lastSeen), cell(e.seenCount)}); } if (n) addTable(o, "Tags", tb); }
-    { Table tb({"Uid", "Tnf", "Type", "Text", "Uri", "Lang"}); int n = 0; for (auto it = t.ndef.rbegin(); it != t.ndef.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.uid), cell(e.tnf), cell(e.type), cell(e.text), cell(e.uri), cell(e.lang)}); } if (n) addTable(o, "Ndef", tb); }
+    { Table tb({"Uid", "Tnf", "Type", "Id", "Flags", "Text", "Uri", "Lang"}); int n = 0; for (auto it = t.ndef.rbegin(); it != t.ndef.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.uid), cell(e.tnf), cell(e.type), cell(e.id), cell(e.flags), cell(e.text), cell(e.uri), cell(e.lang)}); } if (n) addTable(o, "Ndef", tb); }
     break;
 }
 case 151: {
@@ -1949,7 +1952,7 @@ case 341: {
     cardIf(o, "Playing Key", t.playingKey);
     cardIf(o, "Playing Label", t.playingLabel);
     { Table tb({"Key", "Number", "Label", "Name", "Mhz", "Tx Mhz", "Measured Mhz", "Level Db"}); int n = 0; for (auto it = t.rows.rbegin(); it != t.rows.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.key), cell(e.number), cell(e.label), cell(e.name), cell(e.mhz), cell(e.txMhz), cell(e.measuredMhz), cell(e.levelDb)}); } if (n) addTable(o, "Rows", tb); }
-    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "Start Sec", "File"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.startSec), cell(e.file)}); } if (n) addTable(o, "Calls", tb); }
+    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "File", "Dmr"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.file), cell(e.dmr)}); } if (n) addTable(o, "Calls", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Op", "Arg", "Text"}); int n = 0; for (auto it = t.mdc.rbegin(); it != t.mdc.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.op), cell(e.arg), cell(e.text)}); } if (n) addTable(o, "Mdc", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Fleet", "Unit", "Text"}); int n = 0; for (auto it = t.fsync.rbegin(); it != t.fsync.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.fleet), cell(e.unit), cell(e.text)}); } if (n) addTable(o, "Fsync", tb); }
     break;
@@ -1969,7 +1972,7 @@ case 342: {
     cardIf(o, "Playing Key", t.playingKey);
     cardIf(o, "Playing Label", t.playingLabel);
     { Table tb({"Key", "Number", "Label", "Name", "Mhz", "Tx Mhz", "Measured Mhz", "Level Db"}); int n = 0; for (auto it = t.rows.rbegin(); it != t.rows.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.key), cell(e.number), cell(e.label), cell(e.name), cell(e.mhz), cell(e.txMhz), cell(e.measuredMhz), cell(e.levelDb)}); } if (n) addTable(o, "Rows", tb); }
-    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "Start Sec", "File"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.startSec), cell(e.file)}); } if (n) addTable(o, "Calls", tb); }
+    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "File", "Dmr"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.file), cell(e.dmr)}); } if (n) addTable(o, "Calls", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Op", "Arg", "Text"}); int n = 0; for (auto it = t.mdc.rbegin(); it != t.mdc.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.op), cell(e.arg), cell(e.text)}); } if (n) addTable(o, "Mdc", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Fleet", "Unit", "Text"}); int n = 0; for (auto it = t.fsync.rbegin(); it != t.fsync.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.fleet), cell(e.unit), cell(e.text)}); } if (n) addTable(o, "Fsync", tb); }
     break;
@@ -1989,7 +1992,7 @@ case 343: {
     cardIf(o, "Playing Key", t.playingKey);
     cardIf(o, "Playing Label", t.playingLabel);
     { Table tb({"Key", "Number", "Label", "Name", "Mhz", "Tx Mhz", "Measured Mhz", "Level Db"}); int n = 0; for (auto it = t.rows.rbegin(); it != t.rows.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.key), cell(e.number), cell(e.label), cell(e.name), cell(e.mhz), cell(e.txMhz), cell(e.measuredMhz), cell(e.levelDb)}); } if (n) addTable(o, "Rows", tb); }
-    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "Start Sec", "File"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.startSec), cell(e.file)}); } if (n) addTable(o, "Calls", tb); }
+    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "File", "Dmr"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.file), cell(e.dmr)}); } if (n) addTable(o, "Calls", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Op", "Arg", "Text"}); int n = 0; for (auto it = t.mdc.rbegin(); it != t.mdc.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.op), cell(e.arg), cell(e.text)}); } if (n) addTable(o, "Mdc", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Fleet", "Unit", "Text"}); int n = 0; for (auto it = t.fsync.rbegin(); it != t.fsync.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.fleet), cell(e.unit), cell(e.text)}); } if (n) addTable(o, "Fsync", tb); }
     break;
@@ -2009,7 +2012,7 @@ case 344: {
     cardIf(o, "Playing Key", t.playingKey);
     cardIf(o, "Playing Label", t.playingLabel);
     { Table tb({"Key", "Number", "Label", "Name", "Mhz", "Tx Mhz", "Measured Mhz", "Level Db"}); int n = 0; for (auto it = t.rows.rbegin(); it != t.rows.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.key), cell(e.number), cell(e.label), cell(e.name), cell(e.mhz), cell(e.txMhz), cell(e.measuredMhz), cell(e.levelDb)}); } if (n) addTable(o, "Rows", tb); }
-    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "Start Sec", "File"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.startSec), cell(e.file)}); } if (n) addTable(o, "Calls", tb); }
+    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "File", "Dmr"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.file), cell(e.dmr)}); } if (n) addTable(o, "Calls", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Op", "Arg", "Text"}); int n = 0; for (auto it = t.mdc.rbegin(); it != t.mdc.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.op), cell(e.arg), cell(e.text)}); } if (n) addTable(o, "Mdc", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Fleet", "Unit", "Text"}); int n = 0; for (auto it = t.fsync.rbegin(); it != t.fsync.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.fleet), cell(e.unit), cell(e.text)}); } if (n) addTable(o, "Fsync", tb); }
     break;
@@ -2029,7 +2032,7 @@ case 345: {
     cardIf(o, "Playing Key", t.playingKey);
     cardIf(o, "Playing Label", t.playingLabel);
     { Table tb({"Key", "Number", "Label", "Name", "Mhz", "Tx Mhz", "Measured Mhz", "Level Db"}); int n = 0; for (auto it = t.rows.rbegin(); it != t.rows.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.key), cell(e.number), cell(e.label), cell(e.name), cell(e.mhz), cell(e.txMhz), cell(e.measuredMhz), cell(e.levelDb)}); } if (n) addTable(o, "Rows", tb); }
-    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "Start Sec", "File"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.startSec), cell(e.file)}); } if (n) addTable(o, "Calls", tb); }
+    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "File", "Dmr"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.file), cell(e.dmr)}); } if (n) addTable(o, "Calls", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Op", "Arg", "Text"}); int n = 0; for (auto it = t.mdc.rbegin(); it != t.mdc.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.op), cell(e.arg), cell(e.text)}); } if (n) addTable(o, "Mdc", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Fleet", "Unit", "Text"}); int n = 0; for (auto it = t.fsync.rbegin(); it != t.fsync.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.fleet), cell(e.unit), cell(e.text)}); } if (n) addTable(o, "Fsync", tb); }
     break;
@@ -2049,7 +2052,7 @@ case 346: {
     cardIf(o, "Playing Key", t.playingKey);
     cardIf(o, "Playing Label", t.playingLabel);
     { Table tb({"Key", "Number", "Label", "Name", "Mhz", "Tx Mhz", "Measured Mhz", "Level Db"}); int n = 0; for (auto it = t.rows.rbegin(); it != t.rows.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.key), cell(e.number), cell(e.label), cell(e.name), cell(e.mhz), cell(e.txMhz), cell(e.measuredMhz), cell(e.levelDb)}); } if (n) addTable(o, "Rows", tb); }
-    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "Start Sec", "File"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.startSec), cell(e.file)}); } if (n) addTable(o, "Calls", tb); }
+    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "File", "Dmr"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.file), cell(e.dmr)}); } if (n) addTable(o, "Calls", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Op", "Arg", "Text"}); int n = 0; for (auto it = t.mdc.rbegin(); it != t.mdc.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.op), cell(e.arg), cell(e.text)}); } if (n) addTable(o, "Mdc", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Fleet", "Unit", "Text"}); int n = 0; for (auto it = t.fsync.rbegin(); it != t.fsync.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.fleet), cell(e.unit), cell(e.text)}); } if (n) addTable(o, "Fsync", tb); }
     break;
@@ -2069,7 +2072,7 @@ case 347: {
     cardIf(o, "Playing Key", t.playingKey);
     cardIf(o, "Playing Label", t.playingLabel);
     { Table tb({"Key", "Number", "Label", "Name", "Mhz", "Tx Mhz", "Measured Mhz", "Level Db"}); int n = 0; for (auto it = t.rows.rbegin(); it != t.rows.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.key), cell(e.number), cell(e.label), cell(e.name), cell(e.mhz), cell(e.txMhz), cell(e.measuredMhz), cell(e.levelDb)}); } if (n) addTable(o, "Rows", tb); }
-    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "Start Sec", "File"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.startSec), cell(e.file)}); } if (n) addTable(o, "Calls", tb); }
+    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "File", "Dmr"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.file), cell(e.dmr)}); } if (n) addTable(o, "Calls", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Op", "Arg", "Text"}); int n = 0; for (auto it = t.mdc.rbegin(); it != t.mdc.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.op), cell(e.arg), cell(e.text)}); } if (n) addTable(o, "Mdc", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Fleet", "Unit", "Text"}); int n = 0; for (auto it = t.fsync.rbegin(); it != t.fsync.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.fleet), cell(e.unit), cell(e.text)}); } if (n) addTable(o, "Fsync", tb); }
     break;
@@ -2089,7 +2092,7 @@ case 348: {
     cardIf(o, "Playing Key", t.playingKey);
     cardIf(o, "Playing Label", t.playingLabel);
     { Table tb({"Key", "Number", "Label", "Name", "Mhz", "Tx Mhz", "Measured Mhz", "Level Db"}); int n = 0; for (auto it = t.rows.rbegin(); it != t.rows.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.key), cell(e.number), cell(e.label), cell(e.name), cell(e.mhz), cell(e.txMhz), cell(e.measuredMhz), cell(e.levelDb)}); } if (n) addTable(o, "Rows", tb); }
-    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "Start Sec", "File"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.startSec), cell(e.file)}); } if (n) addTable(o, "Calls", tb); }
+    { Table tb({"Serial", "Key", "Number", "Label", "Mhz", "Wall Time", "File", "Dmr"}); int n = 0; for (auto it = t.calls.rbegin(); it != t.calls.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.key), cell(e.number), cell(e.label), cell(e.mhz), cell(e.wallTime), cell(e.file), cell(e.dmr)}); } if (n) addTable(o, "Calls", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Op", "Arg", "Text"}); int n = 0; for (auto it = t.mdc.rbegin(); it != t.mdc.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.op), cell(e.arg), cell(e.text)}); } if (n) addTable(o, "Mdc", tb); }
     { Table tb({"Serial", "Wall Time", "Key", "Label", "Mhz", "Fleet", "Unit", "Text"}); int n = 0; for (auto it = t.fsync.rbegin(); it != t.fsync.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.serial), cell(e.wallTime), cell(e.key), cell(e.label), cell(e.mhz), cell(e.fleet), cell(e.unit), cell(e.text)}); } if (n) addTable(o, "Fsync", tb); }
     break;
@@ -2308,7 +2311,7 @@ case 481: {
     cardIf(o, "Blocks Bad", t.blocksBad);
     cardIf(o, "Scans", t.scans);
     cardIf(o, "Last Scan Ms", t.lastScanMs);
-    { Table tb({"Mcc", "Mnc", "Mnc Digits", "Cell Identity", "Core Network", "Bch Blocks", "Psc", "Group"}); int n = 0; for (auto it = t.cells.rbegin(); it != t.cells.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.mcc), cell(e.mnc), cell(e.mncDigits), cell(e.cellIdentity), cell(e.coreNetwork), cell(e.bchBlocks), cell(e.psc), cell(e.group)}); } if (n) addTable(o, "Cells", tb); }
+    { Table tb({"Mcc", "Mnc", "Mnc Digits", "Cell Identity", "Core Network", "Details", "Neighbours", "Bch Blocks"}); int n = 0; for (auto it = t.cells.rbegin(); it != t.cells.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.mcc), cell(e.mnc), cell(e.mncDigits), cell(e.cellIdentity), cell(e.coreNetwork), cell(e.details), cell(e.neighbours), cell(e.bchBlocks)}); } if (n) addTable(o, "Cells", tb); }
     break;
 }
 case 551: {
@@ -3174,5 +3177,42 @@ case 911: {
     cardIf(o, "Cfo Hz", t.cfoHz);
     cardIf(o, "Snr Db", t.snrDb);
     { Table tb({"Utc", "Time Sec", "Sync", "Base", "Blocks", "Crc Ok", "Hex", "Ascii"}); int n = 0; for (auto it = t.frames.rbegin(); it != t.frames.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.utc), cell(e.timeSec), cell(e.sync), cell(e.base), cell(e.blocks), cell(e.crcOk), cell(e.hex), cell(e.ascii)}); } if (n) addTable(o, "Frames", tb); }
+    break;
+}
+case 912: {
+    const auto& t = rx.thuraya; (void)t;
+    cardIf(o, "Cfo Hz", t.cfoHz);
+    cardIf(o, "Snr Db", t.snrDb);
+    cardIf(o, "Level Db", t.levelDb);
+    cardIf(o, "Blocks Ok", t.blocksOk);
+    cardIf(o, "Blocks Bad", t.blocksBad);
+    cardIf(o, "Time Sec", t.timeSec);
+    cardIf(o, "Input Rate", t.inputRate);
+    cardIf(o, "Dial Mhz", t.dialMhz);
+    cardIf(o, "Ppm", t.ppm);
+    cardIf(o, "Carriers Seen", t.carriersSeen);
+    cardIf(o, "Carriers Active", t.carriersActive);
+    cardIf(o, "Bcch Blocks", t.bcchBlocks);
+    { Table tb({"Freq Mhz", "Offset Hz", "Width Khz", "Snr Db", "Fit", "Confirmed", "First Sec", "Last Sec"}); int n = 0; for (auto it = t.otherSignals.rbegin(); it != t.otherSignals.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.freqMhz), cell(e.offsetHz), cell(e.widthKhz), cell(e.snrDb), cell(e.fit), cell(e.confirmed), cell(e.firstSec), cell(e.lastSec)}); } if (n) addTable(o, "Other Signals", tb); }
+    { Table tb({"What", "Count", "First Sec", "Last Sec", "Arfcn", "Raw Hex"}); int n = 0; for (auto it = t.unknowns.rbegin(); it != t.unknowns.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.what), cell(e.count), cell(e.firstSec), cell(e.lastSec), cell(e.arfcn), cell(e.rawHex)}); } if (n) addTable(o, "Unknowns", tb); }
+    { Table tb({"Prn", "Arfcn", "Diff Km", "Fit Tow Sec"}); int n = 0; for (auto it = t.gpsChecks.rbegin(); it != t.gpsChecks.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.prn), cell(e.arfcn), cell(e.diffKm), cell(e.fitTowSec)}); } if (n) addTable(o, "Gps Checks", tb); }
+    { Table tb({"Sat Id", "First Sec", "Last Sec", "Lat Min", "Lat Max", "Lon Min", "Lon Max", "Rad Min"}); int n = 0; for (auto it = t.satTracks.rbegin(); it != t.satTracks.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.satId), cell(e.firstSec), cell(e.lastSec), cell(e.latMin), cell(e.latMax), cell(e.lonMin), cell(e.lonMax), cell(e.radMin)}); } if (n) addTable(o, "Sat Tracks", tb); }
+    break;
+}
+case 913: {
+    const auto& t = rx.dtr; (void)t;
+    cardIf(o, "Cfo Hz", t.cfoHz);
+    cardIf(o, "Snr Db", t.snrDb);
+    cardIf(o, "Blocks Ok", t.blocksOk);
+    cardIf(o, "Blocks Bad", t.blocksBad);
+    cardIf(o, "Time Sec", t.timeSec);
+    cardIf(o, "Input Rate", t.inputRate);
+    cardIf(o, "Centre Hz", t.centreHz);
+    cardIf(o, "Cover Lo Mhz", t.coverLoMhz);
+    cardIf(o, "Cover Hi Mhz", t.coverHiMhz);
+    cardIf(o, "Channels Covered", t.channelsCovered);
+    cardIf(o, "Hopsets Active", t.hopsetsActive);
+    cardIf(o, "Freq Offset Hz", t.freqOffsetHz);
+    { Table tb({"T Sec", "Dur Ms", "Db", "Ch"}); int n = 0; for (auto it = t.map.rbegin(); it != t.map.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.tSec), cell(e.durMs), cell(e.db), cell(e.ch)}); } if (n) addTable(o, "Map", tb); }
     break;
 }

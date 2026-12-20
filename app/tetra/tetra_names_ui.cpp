@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/incognito.h"
 #include "tetra_names_ui.h"
 #include "app.h"
 #include "dect2/common/diag.h"
@@ -103,7 +104,7 @@ void view(App& a) {
     const dect2::TetraIdKind k = gKind == 0 ? TetraIdKind::Issi : TetraIdKind::Gssi;
     const dect2::TetraNames snap = dect2::tetraNamesSnapshot();
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", tr("Your own names for terminal numbers (ISSI) and talkgroup numbers (GSSI), shown beside the numbers on the TETRA screens. The list stays on this computer (tetra_names.csv in the data folder); OnAir ships no names. Import reads a CSV (type, id, name, notes, mcc, mnc, colour_code, site) or plain lines such as 1234;Name, 1234,Name or ISSI=Name."));
+    ImGui::TextDisabled("%s", tr("Your own names for terminal numbers (ISSI) and talkgroup numbers (GSSI), shown beside the numbers on the TETRA screens. The list stays on this computer (tetra_names.csv in the data folder); OnAir SDR ships no names. Import reads a CSV (type, id, name, notes, mcc, mnc, colour_code, site) or plain lines such as 1234;Name, 1234,Name or ISSI=Name."));
     ImGui::PopTextWrapPos();
     ImGui::SetNextItemWidth(90 * gUi);
     if (ImGui::BeginCombo("##tnkind", gKind == 0 ? "ISSI" : "GSSI")) {
@@ -162,7 +163,7 @@ void view(App& a) {
     if (ImGui::Button(tr("Export ...##tn"))) {
         const std::string p = saveFileDialog("tetra_names.csv");
         if (!p.empty()) {
-            std::ofstream f(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary);
+            dect2::SaveStream f(fs::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary);
             if (f) { f << snap.exportCsv(true); gMsg = tr("exported"); }
             else { DIAG(829354, "Writing the TETRA name export file %s failed (the folder may be read-only), so nothing was exported.", p.c_str()); gMsg = tr("could not write the file"); }
         }

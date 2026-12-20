@@ -5,6 +5,7 @@
 // backend (audioout_native.cpp) cannot open the sound device, or when DECT2_AUDIO=miniaudio is set. If no sound device can be opened (a
 // headless machine, CI), a null device with correct timing is used so that playback and A/V sync still behave.
 #include "audioout_impl.h"
+#include "dect2/common/diag.h"
 #define MA_NO_DECODING
 #define MA_NO_ENCODING
 #define MA_NO_GENERATION
@@ -39,6 +40,14 @@ bool open(Backend* b, AudioOut::Impl* I, int rate, const ma_backend* backends, m
     dc.playback.format = ma_format_f32;
     dc.playback.channels = (ma_uint32)I->channels;   // miniaudio's default map for 6 / 8 is the WAVE order AudioOut uses
     dc.sampleRate = (ma_uint32)rate;
+#ifdef __ANDROID__
+    // Android (AAudio): the default asks for a low-latency stream with ~10 ms periods, which a phone under DSP load cannot keep filled (crackling).
+    // A radio does not need low latency: big periods, and the media usage so that the system does not treat it as a game or a call.
+    dc.performanceProfile = ma_performance_profile_conservative;
+    dc.aaudio.usage = ma_aaudio_usage_media;
+    dc.aaudio.contentType = ma_aaudio_content_type_music;
+    dc.aaudio.noAutoStartAfterReroute = MA_FALSE;
+#endif
     ma_device_id chosen{};
     if (!I->device.empty()) {   // a named output device; not found: the default
         ma_device_info* pb = nullptr; ma_uint32 npb = 0;
@@ -83,6 +92,12 @@ bool audioMiniaudioStart(AudioOut::Impl* I, int rate) {
         const ma_backend nullOnly[] = {ma_backend_null};
         if (!open(b, I, rate, nullOnly, 1)) { close(b); delete b; return false; }
     }
+#ifdef __ANDROID__
+    // the silent stand-in keeps the timing, but on a phone it must never pass for working sound
+    I->silentDevice = b->ctx.backend == ma_backend_null;
+    if (!I->silentDevice) DIAG(731946, "The sound output is open through %s with %d channels at %d Hz.", ma_get_backend_name(b->ctx.backend), I->channels, rate);
+    else DIAG(939312, "No sound: Android did not open an audio output (%d channels, %d Hz). Close other apps that use audio and start OnAir again.", I->channels, rate);
+#endif
     I->backend = b;
     return true;
 }

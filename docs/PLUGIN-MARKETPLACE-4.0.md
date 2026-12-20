@@ -2,7 +2,7 @@
 
 The 3.9 store was a signed static registry that only maintainers could add to (`docs/PLUGIN-MARKETPLACE-3.9.md`). 4.0 adds a **community
 marketplace** next to it. Anyone can upload a plugin from the app. Others can find it, like it and download it. The Store tab
-(View > Plugins > Store) shows both sources with a switch at the top:
+(Advanced > Plugins > Store) shows both sources with a switch at the top:
 
 - **Community marketplace** (the default). Anyone with a GitHub account can publish. Plugins go live at once and are marked
   **unreviewed**.
@@ -21,7 +21,7 @@ public key is in a build, that build says "the community marketplace is not set 
 - **Install** opens a second confirmation. It explains that the plugin is unreviewed native code that runs with the program's full
   rights, and you must tick "I understand" first. After installing, the plugin stays off until you turn it on in the Installed tab, as
   in 3.9.
-- **Like**: one like per OnAir installation; press it again to unlike. **Report** needs a GitHub sign-in. Pick a reason (harmful, does
+- **Like**: one like per OnAir SDR installation; press it again to unlike. **Report** needs a GitHub sign-in. Pick a reason (harmful, does
   not work, licence, spam, something else) and add a note if you want.
 
 ## For authors

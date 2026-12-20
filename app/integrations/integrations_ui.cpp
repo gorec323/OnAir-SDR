@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The Integrations window (View > Integrations): decoded events out as MQTT messages (optionally with Home Assistant discovery), a webhook post and a
+// The Integrations window (Server > Data feeds > Integrations): decoded events out as MQTT messages (optionally with Home Assistant discovery), a webhook post and a
 // JSON-lines file. Everything is off until the user switches a sink on and types the broker / address; no server is ever contacted by default.
 // The password and token are written to integrations/integrations.json (owner-only) and never to a log or the status text. The work is in
 // core/src/integrations; this file is the window, the saved file and the web post.
+#include "dect2/common/incognito.h"
 #include "../app.h"
+#include "../ui/window_groups.h"
 #include "dect2/common/diag.h"
 #include "dect2/automation/engine.h"
 #include "dect2/common/u8file.h"
@@ -14,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include "dect2/common/version.h"
 
 namespace {
 namespace ig = dect2::integrations;
@@ -53,7 +56,7 @@ void save() {
     fs::create_directories(fs::path(reinterpret_cast<const char8_t*>(dir().c_str())), ec);
     const std::string path = dir() + "/integrations.json";
     {
-        std::ofstream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
         o << ig::toJson(S.set);
         if (!o) DIAG(604326, "Writing the integrations file %s failed (the folder may be read-only or the disk full), so the latest settings were not saved.", path.c_str());
     }
@@ -114,7 +117,7 @@ void mqttTab() {
     ig::MqttSettings& m = S.set.mqtt;
     bool ch = false;
     ch |= ImGui::Checkbox(tr("Publish to an MQTT broker"), &m.enabled);
-    ImGui::TextWrapped("%s", tr("OnAir connects only to the broker you type here, and only while this is ticked. There is no default server."));
+    ImGui::TextWrapped("%s", tr("OnAir SDR connects only to the broker you type here, and only while this is ticked. There is no default server."));
     ch |= field(tr("Broker address"), "host", S.host, sizeof S.host, m.host, 260, tr("e.g. 192.168.1.20 or broker.example.org"));
     ImGui::SetNextItemWidth(100 * gUi);
     if (ImGui::InputInt(tr("Port##mqtt"), &m.port, 0, 0)) { m.port = std::max(1, std::min(65535, m.port)); ch = true; }
@@ -184,7 +187,7 @@ void saveTab() {
         if (a.enabled && a.folder.empty()) { a.folder = plat::dataDir() + "/messages"; copyTo(S.arcFolder, sizeof S.arcFolder, a.folder); }
         ch = true;
     }
-    ImGui::TextWrapped("%s", tr("Every message OnAir decodes, in every mode, is appended to a file in the folder below: one file per day per mode (for example onair-Inmarsat-C-2026-10-31.jsonl). Each record has the UTC time, mode, sender / id, frequency, signal quality and the message text with all decoded fields."));
+    ImGui::TextWrapped("%s", tr("Every message OnAir SDR decodes, in every mode, is appended to a file in the folder below: one file per day per mode (for example onair-Inmarsat-C-2026-10-31.jsonl). Each record has the UTC time, mode, sender / id, frequency, signal quality and the message text with all decoded fields."));
     ch |= field(tr("Folder"), "arcdir", S.arcFolder, sizeof S.arcFolder, a.folder, 380, tr("a folder you can write to"));
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("Use the default"))) { a.folder = plat::dataDir() + "/messages"; copyTo(S.arcFolder, sizeof S.arcFolder, a.folder); ch = true; }
@@ -223,13 +226,12 @@ void statusTab() {
     ImGui::Text("JSON-lines: %llu %s", (unsigned long long)s.jsonlLines, tr("lines"));
     ImGui::Text("%s %llu, %s %llu", tr("Dropped (queue full):"), (unsigned long long)s.dropped, tr("over the rate limit:"), (unsigned long long)s.rateDropped);
     ImGui::Separator();
-    ImGui::TextWrapped("%s", tr("The password and tokens are stored in the integrations folder of your data folder (readable by you only). They are never put into a log, a message or this window. Nothing is sent to the OnAir map by this window."));
+    ImGui::TextWrapped("%s", tr("The password and tokens are stored in the integrations folder of your data folder (readable by you only). They are never put into a log, a message or this window. Nothing is sent to the OnAir SDR map by this window."));
 }
 
 void windowPanel(App& a) {
-    firstWindowSize(640 * gUi, 560 * gUi);
-    if (!ImGui::Begin(trw("Integrations"), &a.integrationsOpen)) { ImGui::End(); return; }
-    ImGui::TextWrapped("%s", tr("Send what OnAir decodes to other programs: MQTT (Home Assistant, Node-RED ...), a webhook or a file. Everything is off until you tick it and type the address."));
+    if (!toolTabBegin(a, &App::integrationsOpen)) { ImGui::End(); return; }
+    ImGui::TextWrapped("%s", tr("Send what OnAir SDR decodes to other programs: MQTT (Home Assistant, Node-RED ...), a webhook or a file. Everything is off until you tick it and type the address."));
     if (!S.note.empty()) ImGui::TextDisabled("%s", S.note.c_str());
     if (ImGui::BeginTabBar("igtabs")) {
         if (ImGui::BeginTabItem(trw("Save messages"))) { saveTab(); ImGui::EndTabItem(); }

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Tools > Scheduler: jobs that tune the radio, start the receiver, record audio / IQ / the log, then stop and put everything back. When a job is due
+// Decode > Recordings > Schedule: jobs that tune the radio, start the receiver, record audio / IQ / the log, then stop and put everything back. When a job is due
 // (time, daily, weekly, cron-like, or a satellite pass above N degrees), how overlapping jobs are handled and what happens to jobs missed while the
 // computer slept are all in core/src/sched/sched.cpp (tested without a radio); this file is the window, the App as the scheduler's radio, and the
 // storage (scheduler.json and scheduler_history.json in the data folder). The tick runs every frame from floatingWindows(), with the window shut,
 // like the pass tracking does; it is a once-a-second clock check, nothing more.
+#include "dect2/common/incognito.h"
+#include "../ui/typography.h"
 #include "../app.h"
+#include "../ui/window_groups.h"
 #include "i18n/i18n.h"
 #include "platform/platform.h"
 #include "dect2/audio/audio_rec.h"
@@ -132,7 +135,7 @@ struct AppHost : sd::Host {
         if (r.audio) {
             dect2::AudioRecOptions o;
             o.format = (dect2::AudioRecFormat)a->audioRecFmt;
-            o.tag = "OnAir scheduler";
+            o.tag = "OnAir SDR scheduler";
             const std::string path = base + dect2::AudioRecorder::extension(o.format);
             if (!dect2::AudioRecorder::instance().start(path, o, err)) return false;
             started.push_back({path, "audio"});
@@ -164,7 +167,7 @@ struct AppHost : sd::Host {
             else if (kind == "log") {
                 size_t total = 0;
                 const std::vector<std::string> lines = a->engine.logSnapshot(total);
-                std::ofstream f(fs::path(path), std::ios::binary);
+                dect2::SaveStream f(fs::path(path), std::ios::binary);
                 const size_t n = total > logStart ? std::min(total - logStart, lines.size()) : 0;
                 for (size_t i = lines.size() - n; i < lines.size(); i++) f << lines[i] << "\n";
                 f.close();
@@ -248,9 +251,9 @@ std::string histPath() { return plat::dataDir() + "/scheduler_history.json"; }
 std::string readAll(const std::string& p) { std::ifstream f(fs::path(p), std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {}); }
 void writeAll(const std::string& p, const std::string& t) {
     const std::string tmp = p + ".tmp";
-    { std::ofstream f(fs::path(tmp), std::ios::binary); f << t; }
+    { dect2::SaveStream f(fs::path(tmp), std::ios::binary); f << t; }
     std::error_code ec;
-    fs::rename(fs::path(tmp), fs::path(p), ec);
+    dect2::saveRename(fs::path(tmp), fs::path(p), ec);
 }
 
 void load(App& a) {
@@ -612,6 +615,7 @@ void drawSettings() {
 
 // Every frame: the clock check. Cheap: it returns at once unless a second has passed.
 void schedulerTick(App& a) {
+    if (!dect2::incognito::maySave()) return;   // the scheduler is off in incognito
     load(a);
     static int64_t last = 0;
     const int64_t now = nowUtc();
@@ -625,13 +629,12 @@ void schedulerTick(App& a) {
 void schedulerWindow(App& a) {
     schedulerTick(a);
     if (!a.schedulerOpen) return;
-    firstWindowSize(980 * gUi, 640 * gUi);
-    if (!ImGui::Begin("Scheduler###scheduler", &a.schedulerOpen)) { ImGui::End(); return; }
-    ImGui::TextDisabled("%s", "Jobs run while this window is shut and while the program window is hidden. They need OnAir to be running.");
+    if (!toolTabBegin(a, &App::schedulerOpen)) { ImGui::End(); return; }
+    ImGui::TextDisabled("%s", "Jobs run while this window is shut and while the program window is hidden. They need OnAir SDR to be running.");
     drawJobs(a);
     if (S.editing) drawEditor(a);
-    if (ImGui::CollapsingHeader("Next 24 hours", ImGuiTreeNodeFlags_DefaultOpen)) drawUpcoming();
-    if (ImGui::CollapsingHeader("History", ImGuiTreeNodeFlags_DefaultOpen)) drawHistory();
-    if (ImGui::CollapsingHeader("Conflicts and disk space")) drawSettings();
+    if (typo::collapsingHeader("Next 24 hours", ImGuiTreeNodeFlags_DefaultOpen)) drawUpcoming();
+    if (typo::collapsingHeader("History", ImGuiTreeNodeFlags_DefaultOpen)) drawHistory();
+    if (typo::collapsingHeader("Conflicts and disk space")) drawSettings();
     ImGui::End();
 }

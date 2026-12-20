@@ -1,6 +1,7 @@
 // Icom IC-R8600 I/Q: the plain logic (icom_r8600.h). No libusb here.
 // Protocol: ibelinp/ic-r8600-usb-iq (MIT, Pieter Ibelings 2026) and the SoapySDR module of Pawel "Topol" Topolski (MIT, "Topol in collaboration
 // with AI"); see THIRD_PARTY.md.
+#include "dect2/common/incognito.h"
 #include "dect2/source/icom_r8600.h"
 #include "dect2/engine/updater.h"
 #include "native_common.h"
@@ -322,7 +323,7 @@ bool importFirmwareBytes(const std::vector<uint8_t>& file, std::vector<FwRecord>
     if (!bad.empty()) { err = "this does not look like the IC-R8600 firmware: " + bad; recs.clear(); return false; }
     std::string sha;
     if (!recordsVerified(recs, &sha)) {
-        err = "this firmware differs from the one OnAir was written for (the IC-R8600 USB I/Q package of Icom, firmware 1.01). Its SHA-256 is " + sha +
+        err = "this firmware differs from the one OnAir SDR was written for (the IC-R8600 USB I/Q package of Icom, firmware 1.01). Its SHA-256 is " + sha +
               ". Install Icom's \"USB I/Q Package for HDSDR\" and import the file from it; if it is the package from Icom's site, tell us the hash above.";
         recs.clear();
         return false;
@@ -379,16 +380,16 @@ bool importFirmwareFile(const std::string& path, std::string& where, std::string
     std::string json;
     if (!importFirmwareBytes(bytes, recs, json, err)) return false;
     where = firmwareStorePath();
-    if (where.empty()) { err = "OnAir has no folder for the firmware on this computer"; return false; }
+    if (where.empty()) { err = "OnAir SDR has no folder for the firmware on this computer"; return false; }
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(reinterpret_cast<const char8_t*>(where.c_str())).parent_path(), ec);
     const std::string tmp = where + ".tmp";
     {
-        std::ofstream o(std::filesystem::path(reinterpret_cast<const char8_t*>(tmp.c_str())), std::ios::binary | std::ios::trunc);
+        dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const char8_t*>(tmp.c_str())), std::ios::binary | std::ios::trunc);
         o.write(json.data(), (std::streamsize)json.size());
         if (!o) { err = "cannot write " + tmp; return false; }
     }
-    std::filesystem::rename(std::filesystem::path(reinterpret_cast<const char8_t*>(tmp.c_str())), std::filesystem::path(reinterpret_cast<const char8_t*>(where.c_str())), ec);
+    dect2::saveRename(std::filesystem::path(reinterpret_cast<const char8_t*>(tmp.c_str())), std::filesystem::path(reinterpret_cast<const char8_t*>(where.c_str())), ec);
     if (ec) { err = "cannot store " + where + ": " + ec.message(); return false; }
     return true;
 }

@@ -3,6 +3,7 @@
 
 // DAB / DAB+ digital radio panels.
 #include "app.h"
+#include "../ui/typography.h"
 #include "ui/ui_common.h"
 #include "d40/d40_ui.h"
 #include "dab/played_ui.h"
@@ -678,10 +679,6 @@ void dabStations(App& a) {
         row(Ic::Clock, "Buffer", "%.0f ms     A/V %+.0f ms", ps.audioBufferMs, ps.avOffsetMs);
         row(Ic::Layers, "Blocks", "%llu Reed-Solomon ok / %llu lost", (unsigned long long)dmb.rsOk, (unsigned long long)dmb.rsFailed);
         row(Ic::Warning, "Errors", "%llu bytes fixed, %llu pictures late", (unsigned long long)dmb.rsCorrected, (unsigned long long)ps.late);
-        ImGui::TableNextRow(); ImGui::TableNextColumn(); iconInline(a.muted ? Ic::Mute : Ic::Speaker, iconDim(), 0.9f); ImGui::SameLine(0, 5 * gUi); ImGui::TextDisabled("Volume"); ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-1);
-        float vol = a.volume * 100.f;
-        if (ImGui::SliderFloat("##dvol", &vol, 0, 100, "%.0f %%")) { a.volume = vol / 100.f; a.engine.player().setVolume(a.volume); }
         ImGui::EndTable();
     }
     else if (!video && ImGui::BeginTable("dkv", 2, ImGuiTableFlags_SizingFixedFit)) {
@@ -701,11 +698,11 @@ void dabStations(App& a) {
             else if (!au.decoder.empty()) row(Ic::Layers, "Decoder", "%s", au.decoder.c_str());
             if (p.sbr && !au.sbrDecoded && !dect2::dabFaadAvailable()) {   // where the library goes, for this system
 #ifdef _WIN32
-                row(Ic::Info, "libfaad", "%s", "Put libfaad2.dll (a 64-bit build, also named libfaad.dll or faad2.dll) in the folder with OnAir.exe, then restart OnAir.");
+                row(Ic::Info, "libfaad", "%s", "Put libfaad2.dll (a 64-bit build, also named libfaad.dll or faad2.dll) in the folder with OnAir.exe, then restart OnAir SDR.");
 #elif defined(__APPLE__)
-                row(Ic::Info, "libfaad", "%s", "In Terminal: brew install faad2, then restart OnAir.");
+                row(Ic::Info, "libfaad", "%s", "In Terminal: brew install faad2, then restart OnAir SDR.");
 #else
-                row(Ic::Info, "libfaad", "%s", "Install the package libfaad2 (sudo apt install libfaad2), then restart OnAir.");
+                row(Ic::Info, "libfaad", "%s", "Install the package libfaad2 (sudo apt install libfaad2), then restart OnAir SDR.");
 #endif
             }
             row(Ic::Speaker, "Channels", "core %s%s%s", p.coreChannels == 2 ? "stereo" : "mono", p.ps ? " + PS: output stereo" : "", p.surround ? " + MPEG Surround" : "");
@@ -719,10 +716,6 @@ void dabStations(App& a) {
         row(Ic::Clock, "Buffer", "%d ms", au.bufferedMs);
         row(Ic::Layers, "Frames", "%llu superframes ok / %llu bad", (unsigned long long)au.superframesOk, (unsigned long long)au.superframesBad);
         row(Ic::Warning, "Errors", "%llu bytes fixed, %llu audio frames bad", (unsigned long long)au.rsCorrected, (unsigned long long)au.auBad);
-        ImGui::TableNextRow(); ImGui::TableNextColumn(); iconInline(a.muted ? Ic::Mute : Ic::Speaker, iconDim(), 0.9f); ImGui::SameLine(0, 5 * gUi); ImGui::TextDisabled("Volume"); ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-1);
-        float vol = a.volume * 100.f;
-        if (ImGui::SliderFloat("##dvol", &vol, 0, 100, "%.0f %%")) { a.volume = vol / 100.f; a.engine.dabAudio().setVolume(a.volume); }
         ImGui::EndTable();
     }
     ImGui::Spacing();
@@ -767,8 +760,7 @@ void dabStations(App& a) {
         }
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float cw = ImGui::GetContentRegionAvail().x;
-        if (!pal::dev()) icons::draw(Ic::Radio, ImVec2(p.x + cw * 0.5f, p.y + 28), 36.f, cur >= 0 ? pal::remap(IM_COL32(120, 200, 255, 255)) : IM_COL32(70, 80, 92, 255));
-        ImGui::Dummy(ImVec2(1 * gUi, (pal::dev() ? 6 : 52) * gUi));
+        ImGui::Dummy(ImVec2(1 * gUi, 6 * gUi));
         const ImVec2 ts = ImGui::CalcTextSize(name.c_str());
         ImGui::SetCursorPosX(std::max(0.f, (cw - ts.x) * 0.5f));
         ImGui::TextUnformatted(name.c_str());
@@ -782,11 +774,11 @@ void dabStations(App& a) {
 void dabRadioTab(App& a) {
     const DabEnsemble ens = a.engine.dabEnsemble();
     const int cur = a.engine.dabSelected();
-    if (ImGui::CollapsingHeader(trw("Played (DL Plus songs)##dabpl"))) { ImGui::BeginChild("##dabplc", ImVec2(0, 240 * gUi)); playedPanel(a, "dabpl"); ImGui::EndChild(); }
+    if (typo::collapsingHeader(trw("Played (DL Plus songs)##dabpl"))) { ImGui::BeginChild("##dabplc", ImVec2(0, 240 * gUi)); playedPanel(a, "dabpl"); ImGui::EndChild(); }
     if (ens.services.empty()) { { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(a.engine.running() ? "waiting for the ensemble information (a second or two)..." : "start the receiver on a DAB channel (5A to 13F)"); ImGui::PopTextWrapPos(); } return; }
     ImGui::AlignTextToFramePadding();
     ImGui::PushFont(a.ui, 20.f);
-    ImGui::TextColored(pal::dev() ? pal::accent() : ImVec4(0.55f, 0.80f, 1.f, 1), "%s", ens.label.empty() ? "DAB ensemble" : ens.label.c_str());
+    ImGui::TextColored(pal::accent(), "%s", ens.label.empty() ? "DAB ensemble" : ens.label.c_str());
     ImGui::PopFont();
     {   // what does not fit goes on the next line (a narrow tab)
         char info[64]; snprintf(info, sizeof info, "%zu stations   ensemble id %04X", ens.services.size(), ens.eid);

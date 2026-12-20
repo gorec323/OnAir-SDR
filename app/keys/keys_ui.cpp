@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The Keys window (Tools > Voice keys; also reached from the "encrypted: add your key" text of every voice panel): the user's own
+// The Keys window (Decode > Voice keys; also reached from the "encrypted: add your key" text of every voice panel): the user's own
 // decryption keys for digital voice (docs/KEYS.md). Nothing is decrypted until the first-use notice is accepted. The window never
 // writes a key to a log or the console; keys show masked unless the user presses Reveal; the logic is in keys_logic.*.
+#include "dect2/common/incognito.h"
 #include "keys_ui.h"
 #include "keys_logic.h"
 #include "../app.h"
@@ -90,7 +91,7 @@ void tryLoad(const std::string& pass) {
     S.fileNeedsPass = false;
     if (!S.haveFile) { S.unlocked = true; return; }   // nothing stored yet: an empty store, ready to fill
     bool needs = false;
-    if (!vk::fileNeedsPassphrase(bytes, needs)) { DIAG(870281, "The selected key file is not an OnAir key file, so it stays locked."); S.error = "The key file is not an OnAir key file."; S.unlocked = false; return; }
+    if (!vk::fileNeedsPassphrase(bytes, needs)) { DIAG(870281, "The selected key file is not an OnAir SDR key file, so it stays locked."); S.error = "The key file is not an OnAir SDR key file."; S.unlocked = false; return; }
     S.fileNeedsPass = needs;
     if (needs && pass.empty()) { S.unlocked = false; return; }   // locked: ask for the passphrase
     const std::string err = vk::loadFromFile(filePath(), pass);
@@ -132,7 +133,7 @@ void lockNow() {
 void init() {
     if (S.inited) return;
     S.inited = true;
-    S.keychain = plat::installKeychainProvider();
+    if (!dect2::incognito::active()) S.keychain = plat::installKeychainProvider();   // the system keychain outlives the window
     vk::store().setLegalAccepted(plat::prefs().getB(kLegalPref, false));
     if (vk::store().legalAccepted()) tryLoad(std::string());
 }
@@ -317,7 +318,7 @@ void importDialog() {
     if (!ImGui::BeginPopupModal("Import keys##vkimp", &open)) return;
     auto close = [&] { wipe(S.importBytes); S.preview = {}; wipe(S.importPass, sizeof S.importPass); ImGui::CloseCurrentPopup(); };
     if (S.importNeedsPass) {
-        ImGui::TextUnformatted(tr("This is an OnAir export locked with a passphrase. Type it to see what is inside."));
+        ImGui::TextUnformatted(tr("This is an OnAir SDR export locked with a passphrase. Type it to see what is inside."));
         ImGui::SetNextItemWidth(260 * gUi);
         const bool enter = ImGui::InputText("##imppass", S.importPass, sizeof S.importPass, ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
@@ -395,7 +396,7 @@ void exportDialog() {
             if (S.exportEncrypted) err = vk::encryptStore(vk::store().list(), {}, S.pass, bytes);
             else bytes = vk::store().exportCsv();
             if (err.empty()) {
-                std::ofstream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
+                dect2::SaveStream o(dect2::u8file(path), std::ios::binary | std::ios::trunc);
                 o.write(bytes.data(), (std::streamsize)bytes.size());
                 if (!o) { DIAG(918455, "Writing the key export file %s failed (the folder may be read-only or the disk full), so it was not saved.", path.c_str()); err = "The file could not be written."; }
             }
@@ -484,11 +485,11 @@ void voiceKeysWindow(App& a) {
     if (st == keyswin::StoreState::Locked) { lockedBody(); ImGui::End(); return; }
 
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", tr("OnAir decrypts a call only with a key you add here. A call that names a key id uses only keys with that id; a call that does not is tried against your enabled keys for its protocol, in this order. OnAir never searches for a key."));
+    ImGui::TextDisabled("%s", tr("OnAir SDR decrypts a call only with a key you add here. A call that names a key id uses only keys with that id; a call that does not is tried against your enabled keys for its protocol, in this order. OnAir SDR never searches for a key."));
     ImGui::PopTextWrapPos();
     if (!vk::haveSecretProvider() && S.passphrase.empty()) {
         ImGui::SeparatorText(tr("Choose a passphrase"));
-        ImGui::TextWrapped("%s", tr("This system has no keychain OnAir can use, so your keys are locked with a passphrase you type each time OnAir starts. If you forget it the keys cannot be recovered."));
+        ImGui::TextWrapped("%s", tr("This system has no keychain OnAir SDR can use, so your keys are locked with a passphrase you type each time OnAir SDR starts. If you forget it the keys cannot be recovered."));
         if (passphraseSetter(tr("Set passphrase"))) { S.passphrase = S.pass; wipe(S.pass, sizeof S.pass); wipe(S.pass2, sizeof S.pass2); persist(); }
         ImGui::Separator();
     }

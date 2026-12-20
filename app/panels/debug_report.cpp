@@ -1,5 +1,6 @@
 // Debug report (debug_report.h). Files of the last capture are kept in <logDir>/debug-report until the next one; the zip is written
 // only when the user presses Save, to a file the user picks. Nothing here uses the network.
+#include "dect2/common/incognito.h"
 #include "debug_report.h"
 #include "report_problem.h"
 #include "sysinfo.h"
@@ -28,6 +29,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include "dect2/common/version.h"
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -38,9 +40,6 @@
 #include <windows.h>
 #endif
 
-#ifndef ONAIR_VERSION
-#define ONAIR_VERSION "?"
-#endif
 
 namespace fs = std::filesystem;
 
@@ -142,7 +141,7 @@ std::atomic<int64_t> gHangSince{0};
 std::atomic<bool> gStop{false};
 std::mutex gDogMu;
 std::condition_variable gDogCv;
-std::thread gDog;
+dect2::StaticThread gDog;
 std::string gHangPath;                  // <logDir>/hang.dmp (set before the thread starts)
 
 void watchdogMain() {
@@ -202,7 +201,7 @@ std::string triggerText(Trigger t) {
         case Trigger::CtrlD: return "Ctrl+D";
         case Trigger::Crash: return "crash (last run)";
         case Trigger::Hang: return "hang (the window did not respond)";
-        case Trigger::HangLastRun: return "hang (last run, OnAir was closed while it did not respond)";
+        case Trigger::HangLastRun: return "hang (last run, OnAir SDR was closed while it did not respond)";
     }
     return "?";
 }
@@ -244,7 +243,7 @@ std::string gatherLog(App& a, bool lastRun) {
 void clearDir(const fs::path& dir) {
     std::error_code ec;
     fs::create_directories(dir, ec);
-    for (const char* f : {"dump.dmp", "screenshot.png"}) fs::remove(dir / f, ec);
+    for (const char* f : {"dump.dmp", "screenshot.png"}) dect2::saveRemove(dir / f, ec);
 }
 
 // everything but the screenshot (taken by the main loop at the end of this frame) and the answers
@@ -261,7 +260,7 @@ void capture(App& a, Trigger t, const std::string& existingDump, const std::stri
         if (!s.haveDump) s.dumpErr = err;
     } else {
         std::error_code ec;
-        fs::copy_file(u8path(existingDump), dmp, fs::copy_options::overwrite_existing, ec);
+        dect2::saveCopyFile(u8path(existingDump), dmp, fs::copy_options::overwrite_existing, ec);
         s.haveDump = !ec;
         if (ec) s.dumpErr = "could not copy " + existingDump + ": " + ec.message();
     }
@@ -284,7 +283,7 @@ void capture(App& a, Trigger t, const std::string& existingDump, const std::stri
 }
 
 std::string reportText(const State& s) {
-    std::string r = "OnAir debug report\n\n";
+    std::string r = "OnAir SDR debug report\n\n";
     r += std::string("Version: ") + ONAIR_VERSION + "\n";
     r += "Trigger: " + triggerText(s.trigger) + "\n";
     r += "Saved: " + utcNow() + "\n";
@@ -351,7 +350,7 @@ bool privacyNotice(const State& s) {
                                                : dump ? tr("The debug dump contains personal information.")
                                                       : tr("The screenshot contains personal information."));
     ImGui::Spacing();
-    ImGui::TextUnformatted(tr("They can hold what you entered in OnAir (keys, passwords, callsigns, positions, messages) and information about this computer. Anyone you send the zip to, or who can see the GitHub issue, can read it."));
+    ImGui::TextUnformatted(tr("They can hold what you entered in OnAir SDR (keys, passwords, callsigns, positions, messages) and information about this computer. Anyone you send the zip to, or who can see the GitHub issue, can read it."));
     ImGui::Spacing();
     ImGui::TextUnformatted(tr("You can leave them out: press Abort and untick them. The report is then much less useful to find the problem."));
     ImGui::Spacing();
@@ -382,12 +381,12 @@ void reportWindow(App& a) {
 
     ImGui::PushTextWrapPos(0.0f);
     switch (s.trigger) {
-        case Trigger::CtrlD: ImGui::TextUnformatted(tr("OnAir saved its current state.")); break;
-        case Trigger::Crash: ImGui::TextUnformatted(tr("OnAir crashed the last time it ran. Its state at the crash was saved.")); break;
-        case Trigger::Hang: ImGui::TextUnformatted(tr("OnAir did not respond for a while. Its state at that moment was saved.")); break;
-        case Trigger::HangLastRun: ImGui::TextUnformatted(tr("OnAir did not respond the last time it ran, and was closed. Its state at that moment was saved.")); break;
+        case Trigger::CtrlD: ImGui::TextUnformatted(tr("OnAir SDR saved its current state.")); break;
+        case Trigger::Crash: ImGui::TextUnformatted(tr("OnAir SDR crashed the last time it ran. Its state at the crash was saved.")); break;
+        case Trigger::Hang: ImGui::TextUnformatted(tr("OnAir SDR did not respond for a while. Its state at that moment was saved.")); break;
+        case Trigger::HangLastRun: ImGui::TextUnformatted(tr("OnAir SDR did not respond the last time it ran, and was closed. Its state at that moment was saved.")); break;
     }
-    ImGui::TextUnformatted(tr("Answer the three questions and press Save. Attach the zip to a new issue on GitHub (github.com/adswill/OnAir/issues). Nothing is uploaded by OnAir."));
+    ImGui::TextUnformatted(tr("Answer the three questions and press Save. Attach the zip to a new issue on GitHub (github.com/adswill/OnAir-SDR/issues). Nothing is uploaded by OnAir SDR."));
     if (!s.dumpErr.empty()) ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.25f, 1), "%s: %s", tr("No stack dump"), s.dumpErr.c_str());
     ImGui::PopTextWrapPos();
 
@@ -410,7 +409,7 @@ void reportWindow(App& a) {
         const std::string label = std::string(tr("Debug dump: the stacks of all threads")) + " (" + sizeText(fs::file_size(s.dir / "dump.dmp", ec)) + ")";
         ImGui::Checkbox(label.c_str(), &s.incDump);
     }
-    if (s.haveShot) ImGui::Checkbox(tr("Screenshot of the OnAir window"), &s.incShot);
+    if (s.haveShot) ImGui::Checkbox(tr("Screenshot of the OnAir SDR window"), &s.incShot);
     ImGui::Checkbox(tr("Information about this computer (processor, SIMD, graphics, memory)"), &s.incSys);
     {
         const std::string label = std::string(tr("Log, newest part")) + " (" + sizeText(s.log.size()) + ")";
@@ -521,7 +520,7 @@ void debugReportFrame(App& a) {
         if (!s.open) {
             capture(a, Trigger::Hang, gHangPath, "");
             std::error_code ec;
-            fs::remove(u8path(gHangPath), ec);
+            dect2::saveRemove(u8path(gHangPath), ec);
         }
     }
     if (dect2::crash::failedStarts() == 0 && ImGui::GetFrameCount() > 120 && gBeat.load() == 0) gBeat.store(now);   // the watchdog acts once the program is up
@@ -530,7 +529,7 @@ void debugReportFrame(App& a) {
     if (s.lastRunPending && gCrashNote.empty() && !s.open && ImGui::GetFrameCount() > 30) {   // after the crash note has been closed
         s.lastRunPending = false;
         capture(a, s.lastRunTrigger, s.lastRunDump, s.lastRunTrigger == Trigger::Crash ? s.lastRunText : std::string());
-        if (s.lastRunTrigger == Trigger::HangLastRun) { std::error_code ec; fs::remove(u8path(s.lastRunDump), ec); }
+        if (s.lastRunTrigger == Trigger::HangLastRun) { std::error_code ec; dect2::saveRemove(u8path(s.lastRunDump), ec); }
     }
     if (ctrlD() && !s.open) s.pendingCapture = true;   // not while the window is open: that would throw the answers away
     if (s.pendingCapture) {

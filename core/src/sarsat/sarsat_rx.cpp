@@ -6,6 +6,7 @@
 // Demodulator: the burst is rotated to zero frequency; each bit is two half-bit vector sums, and the angle between them (Manchester phase modulation of
 // +-1.1 rad turns the carrier phase by +2.2 rad between the halves of a bit, whatever the carrier phase is) gives the bit. Bit timing, bit rate (+-1 %) and
 // polarity are found by sliding the 24 sync bits over the burst; the best candidates are decoded and the one the BCH check repairs with the fewest changes wins.
+#include "dect2/common/incognito.h"
 #include "dect2/sarsat/sarsat_rx.h"
 #include "dect2/sarsat/sarsat_tel.h"
 #include "dect2/sarsat/sgb_rx.h"
@@ -21,6 +22,10 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <thread>
 
 namespace dect2 {
 
@@ -200,7 +205,7 @@ template <class T> bool chaseDecode(const std::vector<T>& y, const std::vector<u
         for (const auto& f : failedWords) if (sameWord(w, f)) { bad = true; break; }
         if (bad) continue;
         Beacon t;
-        if (!decode(b, t) || t.country.empty()) { if (failedWords.size() < 32) failedWords.push_back(std::move(w)); continue; }
+        if (!decode(b, t) || !midInItuRange(t.mid)) { if (failedWords.size() < 32) failedWords.push_back(std::move(w)); continue; }
         const int nb = std::min(n0, t.longMsg ? kLongBits : kShortBits);
         double dist = 0;
         for (int k = kSyncBits; k < nb; k++) if ((b[(size_t)k] & 1) != (hard[(size_t)k] & 1)) dist += std::fabs((double)y[(size_t)k]);
@@ -241,7 +246,7 @@ bool tryDecode(const Slicer& s, const Cand& c, Beacon& out, int& matches) {
     // BCH-1 repairs any 82-bit word within 3 bits of a codeword (4.4 % of random words), and this search tries thousands of timings/rates/polarities.
     // So a candidate that needed the full repair must at least have a perfect sync word, a country code that exists and, for a long message,
     // an intact second check; otherwise it is noise or a second-generation burst (issue #404).
-    if (o.country.empty()) return false;
+    if (!midInItuRange(o.mid)) return false;
     if (o.corrected >= 3 && matches < kSyncBits) return false;
     if (o.corrected >= 2 && o.longMsg && !o.bch2Ok) return false;
     o.selfTest = c.test;
@@ -282,7 +287,7 @@ bool decodeCombined(const std::vector<float>& soft, Beacon& out, double costPerB
         o.repairMargin = margin;
         if (costPerBit < 1e8 && o.corrected > 0 && margin < kRepairMargin) return false;
     }
-    if (o.country.empty() || (costPerBit < 1e8 && o.corrected > 6)) return false;
+    if (!midInItuRange(o.mid) || (costPerBit < 1e8 && o.corrected > 6)) return false;
     if (o.longMsg && o.corrected >= 2 && !o.bch2Ok) return false;
     if (o.corrected >= 2 && best < kSyncBits) return false;
     o.selfTest = test;
@@ -429,7 +434,7 @@ bool writeBasebandWav(const std::string& path, const std::vector<cf32>& y, doubl
     float peak = 0;
     for (const cf32& v : y) peak = std::max(peak, std::max(std::fabs(v.real()), std::fabs(v.imag())));
     const float g = peak > 0 ? 0.9f / peak : 1.f;
-    FILE* fp = std::fopen(path.c_str(), "wb");
+    FILE* fp = dect2::saveFopen(path.c_str(), "wb");
     if (!fp) return false;
     auto u32 = [&](uint32_t v) { uint8_t b[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)}; return std::fwrite(b, 1, 4, fp) == 4; };
     auto u16 = [&](uint16_t v) { uint8_t b[2] = {(uint8_t)v, (uint8_t)(v >> 8)}; return std::fwrite(b, 1, 2, fp) == 2; };
@@ -446,6 +451,49 @@ bool writeBasebandWav(const std::string& path, const std::vector<cf32>& y, doubl
 
 struct SarsatReceiver::Impl {
     std::mutex mu;
+    // the burst search on a worker thread (setAsyncSearch): jobs in, finished results out; a result is applied by drainDone() inside feed()
+    bool async = false;
+    uint64_t gen = 0;   // counts resets: a result of an older generation is dropped
+    std::mutex jm;
+    std::condition_variable jcv;
+    std::deque<std::function<std::pair<uint64_t, std::function<void()>>()>> jobs;
+    std::deque<std::pair<uint64_t, std::function<void()>>> done;
+    std::thread worker;
+    bool jstop = false, running = false;   // running: the worker holds a job (under jm)
+    uint64_t dropped = 0;                   // searches not queued because two were waiting (under mu)
+    ~Impl() {
+        { std::lock_guard<std::mutex> lk(jm); jstop = true; }
+        jcv.notify_all();
+        if (worker.joinable()) worker.join();
+    }
+    void submit(std::function<std::pair<uint64_t, std::function<void()>>()> job) {
+        std::lock_guard<std::mutex> lk(jm);
+        if (jobs.size() >= 2) { falseSkipped++; dropped++; return; }   // a storm of bursts: the search does not queue up
+        jobs.push_back(std::move(job));
+        if (!worker.joinable()) worker = std::thread([this] {
+            for (;;) {
+                std::function<std::pair<uint64_t, std::function<void()>>()> j;
+                {
+                    std::unique_lock<std::mutex> lk(jm);
+                    jcv.wait(lk, [&] { return jstop || !jobs.empty(); });
+                    if (jstop) return;
+                    j = std::move(jobs.front());
+                    jobs.pop_front();
+                    running = true;
+                }
+                auto r = j();
+                std::lock_guard<std::mutex> lk(jm);
+                done.push_back(std::move(r));
+                running = false;
+            }
+        });
+        jcv.notify_one();
+    }
+    void drainDone() {   // called with mu held
+        std::deque<std::pair<uint64_t, std::function<void()>>> d;
+        { std::lock_guard<std::mutex> lk(jm); d.swap(done); }
+        for (auto& r : d) if (r.first == gen) r.second();
+    }
     SarsatTelemetry tel;
     std::function<void(const std::string&)> log;
     double fs = 0, offHz = 0;
@@ -519,6 +567,7 @@ struct SarsatReceiver::Impl {
     }
 
     void resetState() {
+        { std::lock_guard<std::mutex> lk(jm); gen++; done.clear(); jobs.clear(); }
         loRe = 1; loIm = 0;
         const double w = -2 * kPi * offHz / (fs > 0 ? fs : 1);
         stRe = std::cos(w); stIm = std::sin(w);
@@ -615,7 +664,7 @@ struct SarsatReceiver::Impl {
         snprintf(name, sizeof name, "sarsat-%04d%02d%02d-%02d%02d%02d-%03llu-c%+.0fHz-%s.wav", g.tm_year + 1900, g.tm_mon + 1, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec,
                  (unsigned long long)(n % 1000), offHz + carrier, hexId.empty() ? "undecoded" : hexId.c_str());
         const std::string path = dir + "/" + name;
-        if (!writeBasebandWav(path, y, sarsat::kFs)) { std::remove(path.c_str()); if (log) log("COSPAS-SARSAT: the baseband file could not be written to " + dir); return; }
+        if (!writeBasebandWav(path, y, sarsat::kFs)) { dect2::saveRemoveC(path.c_str()); if (log) log("COSPAS-SARSAT: the baseband file could not be written to " + dir); return; }
         std::lock_guard<std::mutex> lk(ex->mu);
         ex->count++; ex->last = path;
     }
@@ -679,11 +728,13 @@ struct SarsatReceiver::Impl {
                     if ((i & 3) == 3) { y.push_back(acc * 0.25f); acc = cf32(0, 0); }
                 }
             }
-            sarsat::Beacon b;
-            sarsat::SoftBurst sb;
-            bool got = sarsat::demodBurst2(y, 0.0, b, combineOn ? &sb : nullptr, coherentOn, costPerBit);
-            int combined = 0;
             const double tBurst = (double)firstBlockStart / kDet;
+            const float pSnr = peakSnr, pLevel = peakLevel;
+            const bool useCombine = combineOn, useCoherent = coherentOn;
+            const double useCost = costPerBit;
+            // what follows the search: the decision, the log and the repeat bookkeeping (state of the receiver, cheap)
+            auto post = [this, y, carrier, plausible, pSnr, pLevel, tBurst](bool got, sarsat::Beacon b, sarsat::SoftBurst sb, double searchSec) {
+            int combined = 0;
             if (combineOn) {   // the carriers where a beacon's next burst is expected
                 expect.erase(std::remove_if(expect.begin(), expect.end(), [&](const std::pair<double, double>& e) { return tBurst - e.second > 4 * perMax + 2 || std::fabs(e.first - carrier) <= 60.0; }), expect.end());
             }
@@ -723,7 +774,7 @@ struct SarsatReceiver::Impl {
                 e.wallTime = (int64_t)std::time(nullptr);
                 e.timeSec = timeSec();
                 e.b = b;
-                e.snrDb = peakSnr; e.levelDb = peakLevel; e.cfoHz = (float)carrier;
+                e.snrDb = pSnr; e.levelDb = pLevel; e.cfoHz = (float)carrier;
                 e.combined = combined;
                 e.confirmedByRepeat = confirmed != 0;
                 tel.log.insert(tel.log.begin(), e);
@@ -741,8 +792,27 @@ struct SarsatReceiver::Impl {
                 tel.blocksBad++;
             }
             if (plausible || got) exportBurst(y, got ? b.hexId : std::string(), carrier);
-            if (!plausible) falseBank += std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
-            tel.cfoHz = carrier; tel.snrDb = peakSnr; tel.levelDb = peakLevel;
+            if (!plausible) falseBank += searchSec;
+            tel.cfoHz = carrier; tel.snrDb = pSnr; tel.levelDb = pLevel;
+                publish();
+            };
+            if (!async) {
+                sarsat::Beacon b;
+                sarsat::SoftBurst sb;
+                const bool got = sarsat::demodBurst2(y, 0.0, b, useCombine ? &sb : nullptr, useCoherent, useCost);
+                post(got, std::move(b), std::move(sb), std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count());
+            } else {
+                // #771: the search takes 60-200 ms (more on a slow machine) and ran here, inside feed(), on the thread that also feeds the waterfall and
+                // the audio: every burst froze both. It runs on a worker thread now; the result is taken in the next feed().
+                submit([y = std::move(y), useCombine, useCoherent, useCost, post = std::move(post), g = gen]() mutable {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    sarsat::Beacon b;
+                    sarsat::SoftBurst sb;
+                    const bool got = sarsat::demodBurst2(y, 0.0, b, useCombine ? &sb : nullptr, useCoherent, useCost);
+                    const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                    return std::make_pair(g, std::function<void()>([post = std::move(post), got, b = std::move(b), sb = std::move(sb), sec]() mutable { post(got, std::move(b), std::move(sb), sec); }));
+                });
+            }
         }
         peaks.clear(); linePow.clear(); dets = 0; peakSnr = -200; peakLevel = -200;
         publish();
@@ -918,6 +988,18 @@ bool SarsatReceiver::telemetry(SarsatTelemetry& out, uint64_t lastSeq) {
 
 void SarsatReceiver::setFalseBurstBudget(double seconds) { std::lock_guard<std::mutex> lk(p_->mu); p_->falseLimit = seconds; }
 uint64_t SarsatReceiver::falseBurstsSkipped() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->falseSkipped; }
+bool SarsatReceiver::searchBusy() const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    for (auto& k : p_->kids) if (k->searchBusy()) return true;
+    std::lock_guard<std::mutex> jl(p_->jm);
+    return p_->running || !p_->jobs.empty();
+}
+uint64_t SarsatReceiver::searchesDropped() const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    uint64_t n = p_->dropped;
+    for (auto& k : p_->kids) n += k->searchesDropped();
+    return n;
+}
 void SarsatReceiver::setRepeatCombining(bool on, double periodMinSec, double periodMaxSec) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->combineOn = on;
@@ -930,6 +1012,12 @@ void SarsatReceiver::setWeakBurstPath(bool fullWindow, bool coherentBits) {
     p_->fullWindow = fullWindow;
     p_->coherentOn = coherentBits;
     for (auto& k : p_->kids) k->setWeakBurstPath(fullWindow, coherentBits);
+}
+void SarsatReceiver::setAsyncSearch(bool on) {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    p_->async = on;
+    p_->sgb.setAsync(on);
+    for (auto& k : p_->kids) k->setAsyncSearch(on);
 }
 void SarsatReceiver::setRepairCostLimit(double perBit) {
     std::lock_guard<std::mutex> lk(p_->mu);
@@ -947,6 +1035,7 @@ void SarsatReceiver::feed(const cf32* x, size_t n) {
     std::lock_guard<std::mutex> lk(p_->mu);
     Impl& m = *p_;
     if (!m.rateSet) { m.tel.state = 0; return; }
+    if (m.async) m.drainDone();
     if (m.wide) {
         if (m.kidsDirty) {
             m.kidsDirty = false;
@@ -963,6 +1052,7 @@ void SarsatReceiver::feed(const cf32* x, size_t n) {
                 r->setRepeatCombining(m.combineOn, m.perMin, m.perMax);
                 r->setWeakBurstPath(m.fullWindow, m.coherentOn);
                 r->setRepairCostLimit(m.costPerBit);
+                r->setAsyncSearch(m.async);
                 r->p_->ex = m.ex;
                 m.kids.push_back(std::move(r)); m.kidShift.push_back(d); m.kidSeq.push_back(0);
             }

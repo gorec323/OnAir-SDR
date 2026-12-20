@@ -134,6 +134,11 @@ std::vector<std::string> candidates(const std::string& dir, const char* stem) {
     return v;
 }
 
+// Loads (and keeps loaded) the libraries `stem` of a folder that a libavcodec may depend on. A failure is not an error: not every build needs them.
+void preloadSiblings(const std::string& dir, const char* stem) {
+    for (const std::string& p : candidates(dir, stem)) { if (openLib(p)) break; }
+}
+
 std::vector<std::string> searchFolders(const std::string& override) {
     std::vector<std::string> v;
     if (!override.empty()) { v.push_back(override); return v; }
@@ -143,8 +148,13 @@ std::vector<std::string> searchFolders(const std::string& override) {
     return v;
 }
 
+// A search that replaces the library must not free the old one: a decoder (or a parked context) still points at it, and a freed table of function
+// pointers is a crash on the next call.
+std::vector<std::unique_ptr<Lib>>& retiredLibs() { static std::vector<std::unique_ptr<Lib>> v; return v; }
+
 void doSearch(LibState& s) {
     s.info = AvsPlusLibInfo();
+    if (s.lib) { static std::mutex rm; std::lock_guard<std::mutex> lk(rm); retiredLibs().push_back(std::move(s.lib)); }
     s.lib.reset();
     std::string anyFound, abiMsg;
     const std::string name = wantedName(s);
@@ -156,6 +166,7 @@ void doSearch(LibState& s) {
                 auto L = std::make_unique<Lib>();
                 L->util = openLib(up);
                 if (!L->util) continue;
+                preloadSiblings(dir, "swresample");   // libavcodec of some builds needs libswresample (#753, #743): loaded after libavutil, before libavcodec
                 L->codec = openLib(cp);
                 if (!L->codec) { closeLib(L->util); continue; }
                 std::string miss;
@@ -181,6 +192,11 @@ void doSearch(LibState& s) {
 }
 
 } // namespace
+
+bool avsPictureSane(const AvsPicture& p) {
+    // a broken decoder's picture size would make the RGBA copy ask for gigabytes (bad_alloc, an abort with no log): 16 M pixels at most
+    return p.w > 0 && p.h > 0 && p.w <= 8192 && p.h <= 8192 && (int64_t)p.w * p.h <= 16 * 1024 * 1024 && p.data[0];
+}
 
 bool avsPlusAbiOk(unsigned v) { const unsigned major = v >> 16; return major >= 59 && major <= 64; }   // FFmpeg 5.0 (59) .. 9.x (63), one more for the next
 
@@ -218,16 +234,80 @@ std::string avsPlusNote(const AvsPlusLibInfo& info) {
 // the decoder
 // ===================================================================================================================================
 
+namespace {
+struct AvsFormat {
+    int profile = -1, w = 0, h = 0;
+    bool progressive = false;
+    bool operator==(const AvsFormat&) const = default;
+};
+
+AvsFormat sequenceFormat(const uint8_t* data, size_t size) {
+    for (size_t i = 0; i + 10 <= size; i++) {
+        if (data[i] || data[i + 1] || data[i + 2] != 1 || data[i + 3] != 0xB0) continue;
+        AvsFormat f;
+        f.profile = data[i + 4];
+        f.progressive = (data[i + 6] & 0x80) != 0;
+        f.w = ((data[i + 6] & 0x7F) << 7) | (data[i + 7] >> 1);
+        f.h = ((data[i + 7] & 1) << 13) | (data[i + 8] << 5) | (data[i + 9] >> 3);
+        if (f.w > 0 && f.h > 0 && f.w <= 8192 && f.h <= 8192 && (int64_t)f.w * f.h <= 16 * 1024 * 1024) return f;
+    }
+    return {};
+}
+
+struct ParkedContext {
+    const Lib* lib;
+    const AVCodec* codec;
+    AVCodecContext* ctx;
+    AvsFormat format;
+};
+std::mutex gParkMu;
+std::vector<ParkedContext>& parked() { static std::vector<ParkedContext> v; return v; }
+
+// Contexts are never closed, so a broken stream must not be able to make them without end: at most this many are ever opened per library and decoder.
+constexpr size_t kMaxContexts = 8;
+std::map<std::pair<const Lib*, const AVCodec*>, size_t> gContexts;   // opened so far (gParkMu)
+
+bool reserveContext(const Lib* L, const AVCodec* codec) {
+    std::lock_guard<std::mutex> lk(gParkMu);
+    size_t& n = gContexts[{L, codec}];
+    if (n >= kMaxContexts) return false;
+    n++;
+    return true;
+}
+
+AVCodecContext* takeContext(const Lib* L, const AVCodec* codec, const AvsFormat& format) {
+    std::lock_guard<std::mutex> lk(gParkMu);
+    auto& pk = parked();
+    for (auto it = pk.begin(); it != pk.end(); ++it) if (it->lib == L && it->codec == codec && it->format == format) {
+        AVCodecContext* ctx = it->ctx;
+        pk.erase(it);
+        return ctx;
+    }
+    return nullptr;
+}
+}
+size_t avsPlusParkedContexts() { std::lock_guard<std::mutex> lk(gParkMu); return parked().size(); }
+
 struct AvsPlusDecoder::Impl {
     const Lib* L = nullptr;
+    const AVCodec* codec = nullptr;
     AVCodecContext* ctx = nullptr;
+    AvsFormat format;
     AVPacket* pkt = nullptr;
     AVFrame* frame = nullptr;
     std::string err;
+    std::vector<AvsFormat> seen;   // formats of unknown profiles met once
     std::multiset<std::pair<int64_t, bool>> pending;   // (pts, key) of the packets sent whose picture has not come out yet
     ~Impl() {
         if (!L) return;
-        if (ctx) L->free_context(&ctx);
+        // The add-on's decoder is never closed: a closing FFmpeg decoder of a user build crashed the app (#753, #743, a fault in the decoder's
+        // close function). The context is flushed and parked; the next open() takes it back.
+        if (ctx) {
+            L->flush_buffers(ctx);
+            std::lock_guard<std::mutex> lk(gParkMu);
+            parked().push_back({L, codec, ctx, format});
+            ctx = nullptr;
+        }
         if (pkt) L->packet_free(&pkt);
         if (frame) L->frame_free(&frame);
     }
@@ -253,9 +333,24 @@ bool AvsPlusDecoder::open() {
     p_->L = L;
     const AVCodec* c = L->find_decoder_by_name(name.c_str());
     if (!c) { DIAG(203683, "The AVS+ decoder add-on has no decoder named %s, so AVS+ video has no picture.", name.c_str()); p_->err = "the add-on has no \"" + name + "\" decoder"; return false; }
-    p_->ctx = L->alloc_context3(c);
-    if (!p_->ctx) { p_->err = "out of memory"; return false; }
-    if (L->open2(p_->ctx, c, nullptr) < 0) { DIAG(536967, "The AVS+ decoder %s from the add-on did not open, so AVS+ video has no picture.", name.c_str()); L->free_context(&p_->ctx); p_->err = "the AVS+ decoder would not open"; return false; }
+    p_->codec = c;
+    // Until a sequence header arrives, only reuse a context which has not learnt a format. A flushed AVS+ decoder still retains its dimensions.
+    p_->ctx = takeContext(L, c, {});
+    if (!p_->ctx && !reserveContext(L, c)) {   // at the limit: any parked one of this decoder, with the format it has learnt
+        std::lock_guard<std::mutex> lk(gParkMu);
+        auto& pk = parked();
+        for (auto it = pk.begin(); it != pk.end(); ++it) if (it->lib == L && it->codec == c) { p_->ctx = it->ctx; p_->format = it->format; pk.erase(it); break; }
+        if (!p_->ctx) { p_->err = "too many AVS+ decoders are open"; return false; }
+    }
+    if (!p_->ctx) {
+        AVCodecContext* x = L->alloc_context3(c);
+        if (!x) { p_->err = "out of memory"; return false; }
+        if (L->open2(x, c, nullptr) < 0) {   // x is left alone (not freed): freeing a half-opened decoder of a user build is not safe
+            DIAG(536967, "The AVS+ decoder %s from the add-on did not open, so AVS+ video has no picture.", name.c_str());
+            p_->err = "the AVS+ decoder would not open"; return false;
+        }
+        p_->ctx = x;
+    }
     p_->pkt = L->packet_alloc();
     p_->frame = L->frame_alloc();
     if (!p_->pkt || !p_->frame) { p_->err = "out of memory"; return false; }
@@ -271,6 +366,35 @@ void AvsPlusDecoder::flush() {
 bool AvsPlusDecoder::send(const uint8_t* data, size_t size, int64_t pts, bool key) {
     if (!p_->ctx || !data || size == 0 || size > (1u << 26)) return false;
     const Lib& L = *p_->L;
+    const AvsFormat format = sequenceFormat(data, size);
+    if (format.w && !(format == p_->format)) {
+        // A new format costs a context: the AVS profiles in use (JiZhun 0x20, AVS+ 0x48) are taken at once, anything else when it comes again.
+        if (format.profile != 0x20 && format.profile != 0x48 && std::find(p_->seen.begin(), p_->seen.end(), format) == p_->seen.end()) {
+            if (p_->seen.size() >= kMaxContexts) p_->seen.erase(p_->seen.begin());
+            p_->seen.push_back(format);
+            return true;   // this packet is dropped
+        }
+        // The AVS+ add-on rejects width/height changes even after avcodec_flush_buffers ("Width/height changing in BAVS"). Reuse only a matching
+        // context, or open a fresh one before sending the new header. Keep the old one parked: closing some add-on builds crashes (#753, #743).
+        AVCodecContext* next = takeContext(p_->L, p_->codec, format);
+        if (!next && !p_->format.w) {
+            p_->format = format;   // this context has never received a sequence header
+        } else {
+            if (!next) {
+                if (!reserveContext(p_->L, p_->codec)) { p_->err = "the stream has too many AVS+ video formats"; return false; }
+                next = L.alloc_context3(p_->codec);
+                if (!next || L.open2(next, p_->codec, nullptr) < 0) { p_->err = "the AVS+ decoder would not open for the new video format"; return false; }
+            }
+            L.flush_buffers(p_->ctx);
+            {
+                std::lock_guard<std::mutex> lk(gParkMu);
+                parked().push_back({p_->L, p_->codec, p_->ctx, p_->format});
+            }
+            p_->ctx = next;
+            p_->format = format;
+            p_->pending.clear();
+        }
+    }
     L.packet_unref(p_->pkt);
     if (L.new_packet(p_->pkt, (int)size) < 0) return false;
     memcpy(p_->pkt->data, data, size);
@@ -296,7 +420,7 @@ bool AvsPlusDecoder::receive(AvsPicture& out) {
     for (int i = 0; i < 4; i++) { out.data[i] = f->data[i]; out.linesize[i] = f->linesize[i]; }
     if (!p_->pending.empty()) { out.pts = p_->pending.begin()->first; out.key = p_->pending.begin()->second; p_->pending.erase(p_->pending.begin()); }
     pictures++;
-    return out.w > 0 && out.h > 0 && out.data[0];
+    return avsPictureSane(out);
 }
 
 // ===================================================================================================================================

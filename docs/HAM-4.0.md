@@ -32,7 +32,7 @@ what 4.0 adds, and what is still missing.
   same on the current band. "Usual" forgets the remembered one. Usual frequencies of the keyboard modes (PSK31, RTTY, the QRP CW calling
   frequencies, JS8, SSTV, MSK144) come from common practice and differ by region; the slot modes keep the WSJT-X dials.
 - **Modes**: Q65 (sub-modes A .. E), FST4 and MSK144 join the slot modes (they had decoders and generators; the Ham view did not offer
-  them; Q65 and FST4 run at their 60 s default period). **More modes** lists every other amateur mode OnAir decodes that has its own screen
+  them; Q65 and FST4 run at their 60 s default period). **More modes** lists every other amateur mode OnAir SDR decodes that has its own screen
   (JS8Call, FSK441, ISCAT, JT6M, SSTV, SSB / AM / FM through the general receiver, FreeDV, M17, D-STAR, DMR, C4FM, APRS, HF packet,
   ARDOP) and opens it. The catalog is `hamModeCatalog()`: one list with where each mode runs, its ADIF mode / submode and its report style.
 - **Cluster tab** (online spots, every source off by default):
@@ -70,7 +70,7 @@ what 4.0 adds, and what is still missing.
   knows), QSL counts, a backup of the log once a day (the last 30 kept, `ham-backups/` in the data folder), and **LoTW through TQSL**:
   OnAir writes the QSOs not yet sent and runs the user's own TQSL (`tqsl -q -d -u -a compliant -x -l <location> <file>`); OnAir never
   holds the certificate. Sent QSOs get `LOTW_QSL_SENT`.
-- **Setup wizard**: country (its built-in band plan sets the IARU region), the grid from the receiver position (View > Map, GPS), a list
+- **Setup wizard**: country (its built-in band plan sets the IARU region), the grid from the receiver position (Decode > Map, GPS), a list
   of antennas, the callsign lookup account.
 
 ### FT8 / FT4 contest exchanges

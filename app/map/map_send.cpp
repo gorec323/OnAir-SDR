@@ -15,9 +15,6 @@
 #include "../badges/badges_ui.h"
 #include "../adsb/adsb_acars.h"
 #include "../transcribe/transcribe_app.h"
-#ifndef ONAIR_VERSION
-#define ONAIR_VERSION "dev"
-#endif
 #include "dect2/flarm/flarm_proto.h"
 #include "dect2/adsl/adsl_proto.h"
 #include "dect2/gnss/gnss_tel.h"
@@ -38,6 +35,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include "dect2/common/version.h"
 
 bool vdl2EstimatedPosition(uint32_t icao, double now, double& lat, double& lon, double& ageSec);   // app/vdl2/vdl2_ui.cpp
 bool hfdlEstimatedPosition(uint32_t key, double now, double& lat, double& lon, double& ageSec);   // app/hfdl/hfdl_ui.cpp
@@ -78,7 +76,7 @@ constexpr double kIngestMaxAdsbPosAgeSec = 30.0;   // same as adsb_map acStaleSe
 
 std::atomic<bool> gBusy{false};
 std::mutex gThMu;
-std::thread gTh;
+dect2::StaticThread gTh;
 bool gAskConsent = false;
 bool gAskConnecting = false;
 bool gPingNow = false;
@@ -924,7 +922,7 @@ void consentPopup(App& a) {
     static bool shareMsgs = true;
     ImGui::Checkbox(tr("Also share interesting ACARS messages (text becomes public on the map)"), &shareMsgs);
     ImGui::Dummy(ImVec2(0, 4 * gUi));
-    ImGui::TextUnformatted(tr("OnAir asks this question at every start. \"No, do not ask again\" stops it until OnAir is updated."));
+    ImGui::TextUnformatted(tr("OnAir SDR asks this question at every start. \"No, do not ask again\" stops it until OnAir SDR is updated."));
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, 8 * gUi));
     const bool wasOn = s.mapSend && s.mapConsent;   // sending was already on from an earlier answer
@@ -942,7 +940,7 @@ void consentPopup(App& a) {
         stopSend(s);   // no connecting in this session; the question comes again at the next start
         ImGui::CloseCurrentPopup();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Nothing is sent in this session. OnAir asks again the next time it starts."));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Nothing is sent in this session. OnAir SDR asks again the next time it starts."));
     ImGui::SameLine();
     if (ImGui::Button(tr("No, do not ask again"), fitButton(tr("No, do not ask again"), 190 * gUi))) {
         stopSend(s);
@@ -951,7 +949,7 @@ void consentPopup(App& a) {
         savePrefs(s);
         ImGui::CloseCurrentPopup();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Nothing is sent and this question is not shown again until OnAir is updated. You can still turn it on later in the Server menu."));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Nothing is sent and this question is not shown again until OnAir SDR is updated. You can still turn it on later in the Server menu."));
     ImGui::EndPopup();
 }
 
@@ -1034,9 +1032,8 @@ void sendToggle(App& a, bool menu) {
 
 } // namespace
 
-void mapSendServerMenu(App& a) {
-    menuAccelOpen(6, tr("Server"));   // Alt+R (menugroups::TopMenu::Server)
-    if (!ImGui::BeginMenu(tr("Server"))) { mapPopups(a); webshare::drawPopups(a); return; }   // the Share on web window stays up after the menu closes
+void mapSendServerMenu(App& a, bool menuOpen) {
+    if (!menuOpen || !ImGui::BeginMenu(tr("Server"))) { mapPopups(a); webshare::drawPopups(a); return; }   // the Share on web window stays up after the menu closes
     sendToggle(a, true);
     nameItem(rootApp(a), true);
     badgesui::openItem(true);
@@ -1051,31 +1048,8 @@ void mapSendServerMenu(App& a) {
     ImGui::Separator();
     webshare::drawItems(a, true);
     ImGui::Separator();
-    serverToolItems(a);   // the Feeds and network submenu (4.9: moved here from the Tools menu)
+    serverToolItems(a);   // Data feeds, EchoLink, LAN swarm
     ImGui::EndMenu();
-    mapPopups(a);
-    webshare::drawPopups(a);
-}
-
-void mapSendButton(App& a) {
-    if (ImGui::SmallButton(tr("Server"))) ImGui::OpenPopup("##serverpop");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Send decoded positions to the public map"));
-    if (ImGui::BeginPopup("##serverpop")) {
-        sendToggle(a, false);
-        nameItem(rootApp(a), false);
-        badgesui::openItem(false);
-        if (rootApp(a).mapSend) msgsToggle(rootApp(a), false);
-        if (rootApp(a).mapSend) voiceToggle(rootApp(a), false);
-        if (rootApp(a).mapSend) jamToggle(rootApp(a), false);
-        if (rootApp(a).mapSend) hamToggle(rootApp(a), false);
-        if (rootApp(a).mapSend && rootApp(a).mapHam) hamPrecisionToggle(rootApp(a), false);
-        ImGui::Separator();
-        roomsMenu(rootApp(a), false);
-        ImGui::TextDisabled("%s", tr("The map is at map.on-air.dev"));
-        ImGui::Separator();
-        webshare::drawItems(a, false);
-        ImGui::EndPopup();
-    }
     mapPopups(a);
     webshare::drawPopups(a);
 }
@@ -1169,7 +1143,7 @@ void mapSendTick(App& a) {
     std::vector<Track> tracks;
     std::unordered_set<std::string> seen;
     for (App* r : receiversAll()) if (r) collectFrom(*r, tracks, seen);
-    {   // the direction finder's bearing, only when the user chose to share it (View > Direction finder > Sharing)
+    {   // the direction finder's bearing, only when the user chose to share it (Analyse > Direction finder > Sharing)
         DfMapLine dl;
         if (dfMapLine(s, dl) && tracks.size() < kMaxTracks) {
             Track t; t.kind = "doa"; t.src = "df"; t.id = "df"; t.label = "DF"; t.lat = dl.lat; t.lon = dl.lon; t.age = dl.ageSec;

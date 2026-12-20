@@ -3,9 +3,12 @@
 
 #include "station/station_loc.h"
 #include "ease/ease_ui.h"
-// View > Data feeds: send what the decoders find to other programs (tar1090 / readsb / VRS, OpenCPN, APRS-IS, acarshub).
+// Server > Data feeds: send what the decoders find to other programs (tar1090 / readsb / VRS, OpenCPN, APRS-IS, acarshub).
 // Every feed is off until the user turns it on; the network work is in core (feeds.cpp).
 #include "../app.h"
+#include "../ui/window_groups.h"
+#include "../webshare/webshare.h"
+#include "dect2/net/netradio.h"
 #include "dect2/net/felinet.h"
 #include "../ui/typography.h"
 #include <cstdio>
@@ -172,7 +175,7 @@ void sondeHubRow(dect2::FeedConfig& c, bool& changed) {
         ImGui::EndDisabled();
         chip(kOff, tr("off by default, see note"));
         ImGui::Indent();
-        ImGui::TextDisabled("%s", tr("SondeHub upload is switched off until SondeHub has validated OnAir's decoders (see issue #526)"));
+        ImGui::TextDisabled("%s", tr("SondeHub upload is switched off until SondeHub has validated OnAir SDR's decoders (see issue #526)"));
         ImGui::Unindent();
         return;
     }
@@ -183,7 +186,7 @@ void sondeHubRow(dect2::FeedConfig& c, bool& changed) {
         changed = true;
         if (h.enabled && h.call.empty()) { h.call = c.aprsCall; if (h.call.empty() && !c.sondeTargets.empty()) h.call = c.sondeTargets.front().call; }
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The SondeHub database and map. Not APRS-IS: OnAir sends the frames over HTTPS in SondeHub's own format, every 15 s."));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The SondeHub database and map. Not APRS-IS: OnAir SDR sends the frames over HTTPS in SondeHub's own format, every 15 s."));
     chip(levelOf(h.enabled, s.connected, err), chipText(h.enabled, err, s.connected, s.state));
     if (h.enabled) {
         resultLine(fmtS(tr("%s, %llu frames uploaded, %llu station uploads, %llu dropped, %llu retries"), s.state, s.sent, s.beacons, s.dropped, s.reconnects), s.lastError);
@@ -270,7 +273,7 @@ void sondeUploadRows(dect2::FeedConfig& c, bool& changed) {
         }
         ImGui::EndCombo();
     }
-    ImGui::TextDisabled("%s", tr("Privacy: the sites publish your station position and callsign. Set your location in View > Map first. Your passcode stays in your settings only. "
+    ImGui::TextDisabled("%s", tr("Privacy: the sites publish your station position and callsign. Set your location in Decode > Map first. Your passcode stays in your settings only. "
                                  "M10 and M20 sondes are not sent (no agreed APRS name for them)."));
     ImGui::PopID();
 }
@@ -334,7 +337,7 @@ void tabUpload(App& a, dect2::FeedConfig& c, bool& changed) {
             ImGui::BeginTooltip();
             ImGui::PushTextWrapPos(380 * gUi);
             ImGui::TextUnformatted(tr("Sends the FT8, FT4, FT2, WSPR, JS8Call, PSK31 and CW stations you decode to pskreporter.info, so they show on its public map and statistics. "
-                "A report is: the sender's callsign, frequency, SNR, mode, its locator when the message has one, and when it was heard; with your callsign, locator, antenna text and 'OnAir'. "
+                "A report is: the sender's callsign, frequency, SNR, mode, its locator when the message has one, and when it was heard; with your callsign, locator, antenna text and 'OnAir SDR'. "
                 "Reports are batched and sent every 5 minutes; the same station on the same band is sent once per 10 minutes. Nothing is sent until you tick the box. "
                 "Spots are public: use your own valid amateur radio callsign. CW and PSK31 are only reported when the text says 'DE callsign'."));
             ImGui::PopTextWrapPos();
@@ -432,16 +435,34 @@ void tabShare(App& a) {
     sch |= portField(N_("Port"), sc.port);
     sch |= ImGui::Checkbox(tr("Let other computers connect (LAN)"), &sc.lan);
     sch |= ImGui::Checkbox(tr("Allow remote control (frequency and gain)"), &sc.allowControl);
+    if (sc.lan && !sc.lanNoToken && !sc.token.empty()) {   // one button: the link has the address, the port and the token
+        if (ImGui::Button(tr("Copy share link"))) {
+            const std::string ip = webshare::lanAddress();
+            ImGui::SetClipboardText(dect2::makeShareLink(ip.empty() ? "this-computer" : ip, sc.port, sc.token).c_str());
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", tr("Paste it into Add network radio on the other OnAir. Other computers need the token."));
+    }
+    if (sc.lan) {
+        ImGui::PushID("advshare");
+        if (ImGui::TreeNode(trw("Advanced"))) {
+            bool needToken = !sc.lanNoToken;
+            if (ImGui::Checkbox(tr("Require a token from other computers"), &needToken)) { sc.lanNoToken = !needToken; sch = true; }
+            ImGui::TextDisabled("%s", needToken ? tr("Only OnAir can send the token: SDR#, SDR++ and GQRX cannot connect.") : tr("Anyone on this network can listen to the radio."));
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
     if (sc.on && !ss.listening && !ss.lastError.empty()) ImGui::TextColored(pal::badRed(), "%s", ss.lastError.c_str());
     else if (sc.on && ss.listening) {
         ImGui::TextColored(pal::okGreen(), tr("listening on %s port %d, %d client(s), %.1f MB sent, %.1f MB dropped"), sc.lan ? "all addresses" : "127.0.0.1", sc.port,
                            (int)ss.clients.size(), (double)ss.sentBytes / 1e6, (double)ss.droppedBytes / 1e6);
         for (const std::string& cl : ss.clients) ImGui::BulletText("%s", cl.c_str());
     }
-    ImGui::TextDisabled("%s", tr("A second OnAir (Add network radio, rtl_tcp), SDR# or SDR++ connects to this computer's address and the port. Samples are sent as 8-bit IQ at the rate the radio runs at. "
+    ImGui::TextDisabled("%s", tr("A second OnAir SDR (Add network radio, rtl_tcp), SDR# or SDR++ connects to this computer's address and the port. Samples are sent as 8-bit IQ at the rate the radio runs at. "
                                  "Without 'allow remote control' the clients cannot change the frequency or gain."));
     ImGui::Unindent();
-    if (sch) { dect2::ShareServer::get().configure(sc); savePrefs(a); }
+    if (sch) { dect2::ShareServer::get().configure(sc); sc.token = dect2::ShareServer::get().config().token; savePrefs(a); }
     remoteApiSection(a);
     mcpSection(a);
 }
@@ -572,8 +593,8 @@ void loadFeedPrefs(App& a) {
     for (const dect2::SondeUploadTarget& t : c.sondeTargets) any = any || t.enabled;
     if (any) dect2::Feeds::get().configure(c);
     dect2::ShareConfig& sc = a.share;
-    sc.on = d.getB("shareOn", false); sc.port = (int)d.getI("sharePort", sc.port); sc.lan = d.getI("shareLan", 0) != 0; sc.allowControl = d.getI("shareControl", 0) != 0;
-    if (sc.on) dect2::ShareServer::get().configure(sc);
+    sc.on = d.getB("shareOn", false); sc.port = (int)d.getI("sharePort", sc.port); sc.lan = d.getI("shareLan", 0) != 0; sc.allowControl = d.getI("shareControl", 0) != 0; sc.token = d.getS("shareToken", ""); sc.lanNoToken = d.getI("shareNoToken", 1) != 0;
+    if (sc.on) { dect2::ShareServer::get().configure(sc); sc.token = dect2::ShareServer::get().config().token; }
     remoteApiLoadPrefs(a);
     rotatorLoadPrefs();
 }
@@ -632,7 +653,7 @@ void saveFeedPrefs(const App& a) {
         d.setB("sondeHubPos", h.sharePos); d.setB("sondeHubMobile", h.mobile); d.setI("sondeHubEvery", h.uploadS); d.setS("sondeHubServer", h.server);
     }
     d.setB("felinetOn", c.felinetOn); d.setI("felinetSsid", c.felinetSsid); d.setS("felinetId", c.felinetId);
-    d.setB("shareOn", a.share.on); d.setI("sharePort", a.share.port); d.setI("shareLan", a.share.lan ? 1 : 0); d.setI("shareControl", a.share.allowControl ? 1 : 0);
+    d.setB("shareOn", a.share.on); d.setI("sharePort", a.share.port); d.setI("shareLan", a.share.lan ? 1 : 0); d.setI("shareControl", a.share.allowControl ? 1 : 0); d.setS("shareToken", a.share.token); d.setI("shareNoToken", a.share.lanNoToken ? 1 : 0);
     remoteApiSavePrefs(a);
     rotatorSavePrefs();
     d.setB("pskrOn", a.pskr.on); d.setS("pskrCall", a.pskr.call); d.setS("pskrLocator", a.pskr.locator); d.setS("pskrAntenna", a.pskr.antenna);
@@ -650,10 +671,7 @@ void feedsWindow(App& a) {
         if (env && !done) { done = true; feedsOpenTab(a, atoi(env)); }
     }
     if (!a.feedsOpen) return;
-    const ImVec2 vp = ImGui::GetMainViewport()->WorkSize;
-    ImGui::SetNextWindowSize(ImVec2(std::min(740 * gUi, vp.x * 0.92f), std::min(600 * gUi, vp.y * 0.9f)), ImGuiCond_Appearing);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(280 * gUi, 240 * gUi), ImVec2(FLT_MAX, FLT_MAX));
-    if (!ImGui::Begin(trw("Data feeds"), &a.feedsOpen, ImGuiWindowFlags_NoCollapse)) { ImGui::End(); return; }
+    if (!toolTabBegin(a, &App::feedsOpen)) { ImGui::End(); return; }
     dect2::FeedConfig& c = a.feeds;
     bool changed = false;
     const bool narrow = ImGui::GetContentRegionAvail().x < 540 * gUi;

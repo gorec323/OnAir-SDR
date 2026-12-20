@@ -44,15 +44,13 @@ leaves the Workspace layout. It needs the new interface and is not used with the
 | Audio output | Hear this source (one receiver is heard at a time), the volume row with the audio control (output device, AGC ...), the monitor and its outputs (the Listen group), and the source's demodulator blocks mixed in (on, volume, mute) | yes |
 | Decoder | The mode list (any mode of the mode table), Pause, and the mode's results views (`mainTabs()`); the cog has the mode's decoder settings | yes |
 | Transmitter | The guided TX panel (`txPanel()`) with its usual warnings; nothing is blocked | yes |
-| Recorder | IQ and audio recording (the Record group of the Source panel) | yes |
+| Recorder | IQ and audio recording (what the record button opens) | yes |
 | Log | The receiver's log | yes |
 | History | The decoded history (`historyLogTab()`) | yes |
 | Map | The Map window (aircraft, ships, sondes, satellites, stations) | tool window |
 | Satellite tracker | The Passes window (passes, sky plot, Doppler, follow) | tool window |
 | Antenna rotator | The rotator window: GS-232, Hamlib rotctld, ASCOM Alpaca, calibration, limits, pass tracking | tool window |
-| Scanner | The scanner window | tool window |
 | Frequency list | The Frequencies window | tool window |
-| Bookmarks | The Memory window | tool window |
 | Clock | UTC (large) and local time | none |
 | Notes | Free text, saved with the workspace | none |
 
@@ -79,7 +77,7 @@ not paused (above). Nothing else is added per frame: the canvas reads the window
 
 ## Limits
 
-- No panning or zooming of the canvas: blocks live inside the OnAir window (as with docking, no separate operating-system windows).
+- No panning or zooming of the canvas: blocks live inside the OnAir SDR window (as with docking, no separate operating-system windows).
 - Tool windows exist once each (one Map block, one Tracker block ...) and show the receiver selected in the RX strip; their close button
   removes the block. The rotator window sizes itself, so only its position is kept.
 - Two blocks that draw the same panel for two receivers at once share some of that panel's view state (zoom of the plots, the last tab):

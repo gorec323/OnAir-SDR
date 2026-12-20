@@ -350,8 +350,7 @@ T2Receiver::Impl::P1Decode T2Receiver::Impl::decodeP1Range(int64_t d, double cfo
             // undo the transmit randomiser is part of the table sign; see rnd below
         }
         static int rnd[384];
-        static bool init = false;
-        if (!init) {
+        [[maybe_unused]] static const bool init = [&] {
             int sr = 0x4e46;
             for (int i = 0; i < 384; i++) {
                 int b = (sr ^ (sr >> 1)) & 1;
@@ -359,8 +358,8 @@ T2Receiver::Impl::P1Decode T2Receiver::Impl::decodeP1Range(int64_t d, double cfo
                 sr >>= 1;
                 if (b) sr |= 0x4000;
             }
-            init = true;
-        }
+            return true;
+        }();
         for (int i = 0; i < 384; i++) y[i] *= (float)rnd[i];
         z[0] = 0;
         double tot = 0;
@@ -513,7 +512,7 @@ void T2Receiver::Impl::handleP1Candidate(int64_t d, float metric) {
     for (auto& c : p1Const) c /= nrm;
 
     if (!fm || info.s1 >= 5 || info.s1 == 2) { // non-T2 or reserved: nothing to demodulate
-        DIAG_DEBUG_EVERY(532439, 5, "A P1 preamble with S1 value %d is not a DVB-T2 signalling type OnAir can demodulate, so it is skipped.", (int)info.s1);
+        DIAG_DEBUG_EVERY(532439, 5, "A P1 preamble with S1 value %d is not a DVB-T2 signalling type OnAir SDR can demodulate, so it is skipped.", (int)info.s1);
         return;
     }
     // S2 field 1 has two codes for 8K and for 32K: 1 and 5 with the guard intervals 1/32 - 1/4, 6 and 7 with 1/128, 19/256 and 19/128

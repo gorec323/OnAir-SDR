@@ -20,9 +20,7 @@
 #include <cstring>
 #include <mutex>
 #include <thread>
-#ifndef ONAIR_VERSION
-#define ONAIR_VERSION "dev"
-#endif
+#include "dect2/common/version.h"
 
 namespace {
 
@@ -34,14 +32,14 @@ enum Phase { kOff = 0, kStarting, kLive, kFailed };
 std::atomic<int> gPhase{kOff};
 std::atomic<bool> gStop{false};
 std::atomic<int> gViewers{0};
-std::thread gTh;
+dect2::StaticThread gTh;
 std::mutex gMu;                       // guards everything below
 std::string gTitle, gMode, gId, gToken, gPin, gUrl;
 std::atomic<int> gErr{0};            // a roomsnet::Fail (as int) when the room could not be created, kLost when the connection was lost
 constexpr int kLost = 1000;
 std::string gErrDetail;               // technical reason of the last failure (under gMu)
 roomsnet::AvailCache gAvail;          // under gMu
-std::thread gChk;                     // the availability check (never on the UI thread)
+dect2::StaticThread gChk;                     // the availability check (never on the UI thread)
 std::atomic<bool> gChecking{false}, gCheckDone{false};
 bool gWantConsent = false;            // the user clicked Go live while the check ran (UI thread only)
 double gFreq = 0;
@@ -221,7 +219,7 @@ const char* failText(int f) {
         case roomsnet::Fail::Full: return tr("The live rooms server is full right now. Try again later.");
         case roomsnet::Fail::RateLimited: return tr("Too many rooms were started from here. Try again in a few minutes.");
         case roomsnet::Fail::Refused: return tr("The live rooms server refused the request.");
-        case roomsnet::Fail::BadReply: return tr("The live rooms server sent an answer OnAir does not understand.");
+        case roomsnet::Fail::BadReply: return tr("The live rooms server sent an answer OnAir SDR does not understand.");
         default: return tr("Could not create the room");
     }
 }
@@ -378,7 +376,7 @@ void roomsPopups(App& a) {
     if (ImGui::Button(tr("Go live"), fitButton(tr("Go live"), 160 * gUi))) {
         {
             std::lock_guard<std::mutex> lk(gMu);
-            gTitle = title[0] ? title : "OnAir receiver";
+            gTitle = title[0] ? title : "OnAir SDR receiver";
             gShareText = share;
             curMode(a, gMode, gFreq);
             gAcc.clear();

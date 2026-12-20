@@ -3,6 +3,7 @@
 
 // Radiosonde screens: the map with every sonde's track and a balloon marker, the table of sondes heard, the detail of the selected one
 // (all fields, altitude and temperature plots, calibration progress), the carriers the search found in the band, and the test signal options.
+#include "dect2/common/incognito.h"
 #include "dect2/sonde/sonde_profile.h"
 #include <fstream>
 #include <filesystem>
@@ -11,7 +12,6 @@
 #include "dect2/common/diag.h"
 #include "map/my_location.h"
 #include "ui/kit/export.h"
-#include "ui/kit/mode_panel.h"
 #include "ui/kit/session_list.h"
 #include "ui/kit/mode_frame.h"
 #include "dect2/export/mode_exports.h"
@@ -319,7 +319,7 @@ void mapView(App& a, ImVec2 size) {
         if (ImGui::Checkbox(tr("Online flight prediction of the selected sonde (Tawhiri, SondeHub predictor)##sondepred"), &S.predOnline)) plat::prefs().setB("sondePredOnline", S.predOnline);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Sends the sonde's position, altitude, climb or fall rate and time to api.v2.sondehub.org/tawhiri, at most once a minute, and draws the predicted path dotted with the burst and landing. Off: nothing is asked."));
         if (ImGui::Button(tr("Predict online now (one request)##sondepnow"))) { S.predOnceSerial = S.selShown; S.predAskNow = true; }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Asks the public SondeHub predictor (Tawhiri) once for the selected sonde and draws its landing point and path dotted, next to OnAir's own prediction. Nothing is asked until you press it, and nothing repeats unless the tick box above is on. Needs a network connection; if it fails, the reason is shown on the map."));
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Asks the public SondeHub predictor (Tawhiri) once for the selected sonde and draws its landing point and path dotted, next to OnAir SDR's own prediction. Nothing is asked until you press it, and nothing repeats unless the tick box above is on. Needs a network connection; if it fails, the reason is shown on the map."));
         ImGui::SetNextItemWidth(120 * gUi);
         if (ImGui::SliderFloat(tr("burst altitude (km)##sondepb"), &S.predBurstKm, 15, 40, "%.1f")) plat::prefs().setD("sondePredBurstKm", S.predBurstKm);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Height the online predictor assumes the balloon bursts at, while the sonde still climbs. Kilometres. Typical 25 to 35 (a 350 g balloon: about 30)."));
@@ -442,7 +442,7 @@ void detailCard(const App& a) {
     kv("humidity", txt(s.hasHumidity, "%.0f %%", s.humidity));
     kv("pressure", txt(s.hasPressure, "%.1f hPa", s.pressureHpa));
     kv("battery", txt(sp && s.batteryV >= 0, "%.1f V", s.batteryV));
-    if (sp && s.burstKillS >= 0) snprintf(b, sizeof b, "%d min", s.burstKillS / 60); else snprintf(b, sizeof b, "-");
+    if (sp && s.burstKillS >= 0) snprintf(b, sizeof b, "%d:%02d", s.burstKillS / 60, s.burstKillS % 60); else snprintf(b, sizeof b, "-");
     kv("kill timer", b);
     if (sp && s.hasPos && s.hasVel && s.vSpeed < -1.0) {   // a falling sonde: where it should land and how far that is from you
         const dect2::SondeLanding ld = landing(s);
@@ -471,7 +471,7 @@ void detailCard(const App& a) {
         auto put = [&](const char* ext, const std::string& body) {
             const std::string p = saveFileDialog((s.serial + ext).c_str());
             if (p.empty()) return;
-            std::ofstream o(std::filesystem::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary);
+            dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const char8_t*>(p.c_str())), std::ios::binary);
             o << body;
             tnote = o ? std::string("saved ") + p : std::string("could not write ") + p;
             if (!o) DIAG(481207, "The radiosonde file could not be written (%s).", p.c_str());
@@ -778,14 +778,6 @@ bool sondePredictedCourse(const dect2::SondeInfo& s, std::vector<dect2::sondecou
     return out.size() >= 2;
 }
 
-// Simple view: the map, the sonde table and the readout of the picked sonde side by side
-static void command(App& a) {
-    kit::modeHeader({13, "Radiosondes", live(a) ? 1 : a.engine.running() ? 2 : 0, -1000.f, a.freqMhz * 1e6});
-    modepanel::panes({{"##sdcmap", tr("Map"), [&a] { mapView(a, ImGui::GetContentRegionAvail()); }, 1.3f, 260.f},
-                      {"##sdctab", tr("Table"), [&a] { sondeTable(a, false); }, 1.f, 220.f},
-                      {"##sdcsel", tr("Selected"), [&a] { detailCard(a); }, 0.8f, 200.f}}, 300.f);
-}
-
 extern const ModeUi kSondeUi;
 const ModeUi kSondeUi = {
     .sideTitle = "SONDES",
@@ -802,5 +794,4 @@ const ModeUi kSondeUi = {
     .synth = synth,
     .tick = tick,
     .meters = meters,
-    .command = command,
 };

@@ -23,6 +23,8 @@
 //
 // Template over the receiver and its telemetry so every mode uses the same machinery; the mode supplies a few hooks (WideOps).
 #pragma once
+#include "dect2/common/incognito.h"
+#include "wide_freq.h"
 #include "dect2/dsp/carrierfind.h"
 #include "dect2/common/threadpool.h"
 #include <algorithm>
@@ -82,15 +84,6 @@ struct WideLogCapture {
     static bool sink(const std::string& line) { auto* c = current(); if (!c) return false; c->push_back(line); return true; }
 };
 
-// The nearest channel centre of the raster origin + k * step. A signal a few kHz off its channel (transmitter drift, a rig a little off frequency)
-// is still that channel; one further than a quarter of the spacing from every centre sits on another raster (8.33 kHz in 25, a different offset)
-// and keeps its measured frequency.
-inline double snapToRaster(double hz, double origin, double step) {
-    if (!(step > 0)) return hz;
-    const double c = origin + std::round((hz - origin) / step) * step;
-    return std::fabs(hz - c) <= 0.25 * step ? c : hz;
-}
-
 template <class Rx, class Tel>
 struct WideOps {
     double outRate = 48000;                                  // the rate the receiver wants
@@ -118,7 +111,7 @@ struct WideIqWav {
     double rate = 0;
     bool open(const std::string& path, double r) {
         close();
-        f = std::fopen(path.c_str(), "wb");
+        f = dect2::saveFopen(path.c_str(), "wb");
         if (!f) return false;
         rate = r; frames = 0;
         header();
@@ -163,6 +156,12 @@ public:
     void setCenterHz(double hz) { pendCenter_.store(hz); }
     // runs f on every live receiver (a setting that changes while carriers are tracked)
     void forEach(const std::function<void(Rx&)>& f) { std::lock_guard<std::mutex> g(m_); for (auto& s : live_) f(*s->rx); }
+    // Read the carrier identified by a telemetry snapshot while its receiver is still live.
+    bool withCarrier(int id, const std::function<bool(Rx&)>& visitReceiver) {
+        std::lock_guard<std::mutex> g(m_);
+        Slot* s = find(id);
+        return s && visitReceiver(*s->rx);
+    }
     void clearResults() {
         std::lock_guard<std::mutex> g(m_);
         retired_.clear();
@@ -191,7 +190,9 @@ public:
     // the CPU limit as a share of real time (0: none, the default; the engine sets 0.8)
     void setCpuBudget(double frac) { std::lock_guard<std::mutex> g(m_); budget_ = std::max(0.0, frac); if (budget_ == 0) { finder_.setCap(0); tooSlow_ = false; } }
     // known channels (absolute Hz: the frequency database and the band plan of the mode); they are found at a lower threshold
-    void setPriorsAbs(std::vector<double> absHz, bool only = false) { std::lock_guard<std::mutex> g(m_); priorsAbs_ = std::move(absHz); priorOnly_ = only; applyPriors(); }
+    void setPriorsAbs(std::vector<double> absHz, bool only = false) { std::lock_guard<std::mutex> g(m_); priorsAbs_ = std::move(absHz); priorOnly_ = only; rebuildKnown(); applyPriors(); }
+    // The known channels used only to report a row on its true channel (not to find carriers): set even while "Known channels first" is off.
+    void setKnownAbs(std::vector<double> absHz) { std::lock_guard<std::mutex> g(m_); knownExtra_ = std::move(absHz); rebuildKnown(); }
     // The carriers that are not within 0.6 raster steps of one of these absolute frequencies are let go now (the finder forgets them too): a channel
     // taken off a follow list (the wide session) stops at once instead of when it falls silent.
     void releaseOutside(const std::vector<double>& absHz) {
@@ -428,7 +429,7 @@ private:
         if (ops_.pinToPrior) return s.ch.shiftHz();
         const double c = ops_.freqCorrection ? ops_.freqCorrection(s.tel) : 0.0;
         const double hz = s.car.hz + (std::fabs(c) < 0.3 * cfg_.stepHz ? c : 0.0);
-        return cfg_.snapReported ? snapToRaster(hz, cfg_.gridOriginHz, cfg_.stepHz) : hz;
+        return cfg_.snapReported ? wideReportedHz(hz, center_, centerSet_, cfg_.gridOriginHz, cfg_.stepHz, knownAll_) : hz;
     }
     void retireAll() { while (!live_.empty()) retire(live_.back()->car.id); }
     void applyAudio() { if (!ops_.audio) return; for (auto& s : live_) ops_.audio(*s->rx, !muted_ && s->car.id == effSel()); }
@@ -452,7 +453,8 @@ private:
     double thr_[5] = {9, 5, 0, 0.3, 8};
     bool thrSet_ = false;
     int maxSet_ = 0;
-    std::vector<double> priorsAbs_;
+    std::vector<double> priorsAbs_, knownExtra_, knownAll_;
+    void rebuildKnown() { knownAll_ = priorsAbs_; knownAll_.insert(knownAll_.end(), knownExtra_.begin(), knownExtra_.end()); }
     bool priorOnly_ = false;
     // CPU budget
     double budget_ = 0, loadEma_ = 0, loadOverride_ = -1, clock_ = 0, capChangeAt_ = 0;

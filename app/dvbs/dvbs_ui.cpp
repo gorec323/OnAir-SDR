@@ -324,7 +324,14 @@ void streamsSection(App& a, const DvbsTelemetry& t) {
             ImGui::TableNextColumn(); ImGui::Text("%llu", (unsigned long long)d.frames);
             ImGui::TableNextColumn(); ImGui::TextUnformatted(d.modcods.c_str());
             ImGui::TableNextColumn(); ImGui::Text("%.1f kbit/s", d.bps / 1e3);
-            ImGui::TableNextColumn(); if (d.decoded) ImGui::TextColored(pal::accent(), "decoded as TS");
+            ImGui::TableNextColumn();
+            if (d.decoded) {
+                ImGui::TextColored(pal::accent(), "decoded as TS");
+            } else if (!d.single && (d.content == "transport stream" || d.content.rfind("transport packets", 0) == 0)) {
+                ImGui::PushID(d.isi);
+                if (ImGui::SmallButton("Decode")) { a.engine.dvbs().setIsi(d.isi); a.engine.player().select(-1); }
+                ImGui::PopID();
+            }
         }
         ImGui::PopFont();
         ImGui::EndTable();
@@ -730,7 +737,7 @@ void tuner(App& a, bool& retune) {
             for (int i = 0; i < 3; i++) if (ImGui::Selectable(pn[i], S.lnbPol == i)) { S.lnbPol = i; ch = true; }
             ImGui::EndCombo();
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("What your LNB is switched to: about 13 V is vertical, about 18 V is horizontal.\nOnAir cannot change this itself: the radio's bias-tee is only about 5 V. Use a power inserter or a switch.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("What your LNB is switched to: about 13 V is vertical, about 18 V is horizontal.\nOnAir SDR cannot change this itself: the radio's bias-tee is only about 5 V. Use a power inserter or a switch.");
         if (S.txPol && S.lnbPol && S.txPol != S.lnbPol) {
             ImGui::PushTextWrapPos(0);
             ImGui::TextColored(pal::warnAmber(), "This transponder is %s but the LNB is set to %s. Switch the LNB supply (%s) or this channel will not be received.",

@@ -17,9 +17,13 @@ export MACOSX_DEPLOYMENT_TARGET
 FFMPEG_PREFIX=${FFMPEG_PREFIX:-$PWD/$BUILD/ffmpeg}
 [ -f "$FFMPEG_PREFIX/lib/libavcodec.dylib" ] || tools/package/build_ffmpeg.sh "$FFMPEG_PREFIX"
 GEN=""; command -v ninja >/dev/null 2>&1 && GEN="-G Ninja"   # Ninja: faster, and release.yml's compile parts need it (tools/ci_objs.py)
-cmake $GEN -S . -B $BUILD -DDECT2_FFMPEG_PREFIX="$FFMPEG_PREFIX" -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_TESTS=OFF -DDECT2_BUILD_APP=ON -DDECT2_HAVE_HAMLIB=ON -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" -DONAIR_VERSION="$VERSION" -DDECT2_WITH_TLS=ON -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"   # TLS: HTTPS for onair-server and the web.on-air.dev heartbeat; libssl/libcrypto are bundled by bundle_macos.py
+# Precompiled headers where the cache can share what was compiled with them (release.yml sets CCACHE_PCH_EXTSUM; tools/ci_pch_sum.py)
+PCH=OFF; [ -z "${CCACHE_PCH_EXTSUM:-}" ] || PCH=ON
+cmake $GEN -S . -B $BUILD -DDECT2_PCH=$PCH -DDECT2_FFMPEG_PREFIX="$FFMPEG_PREFIX" -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_TESTS=OFF -DDECT2_BUILD_APP=ON -DDECT2_HAVE_HAMLIB=ON -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" -DONAIR_VERSION="$VERSION" -DDECT2_WITH_TLS=ON -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"   # TLS: HTTPS for onair-server and the web.on-air.dev heartbeat; libssl/libcrypto are bundled by bundle_macos.py
+[ $PCH = OFF ] || python3 tools/ci_pch_sum.py --build-dir $BUILD --targets all
 [ -z "${ONAIR_PREBUILD_PART:-}" ] || exec tools/package/prebuild_part.sh $BUILD dect2 onair-server onair-extcap   # release.yml: one compile part only
 cmake --build $BUILD -j"$(sysctl -n hw.ncpu)" --target dect2 onair-server onair-extcap
+df -h .; du -sh $BUILD   # disk after the build (a full runner shows here)
 APP=$BUILD/OnAir.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -33,8 +37,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>OnAir</string>
-  <key>CFBundleDisplayName</key><string>OnAir</string>
+  <key>CFBundleName</key><string>OnAir SDR</string>
+  <key>CFBundleDisplayName</key><string>OnAir SDR</string>
   <key>CFBundleIdentifier</key><string>io.github.adswill.onair</string>
   <key>CFBundleExecutable</key><string>OnAir</string>
   <key>CFBundleIconFile</key><string>OnAir</string>
@@ -115,32 +119,41 @@ done
 # when the ONAIR_NOTARY_* variables are also set. With none of them set, nothing changes.
 SIGN_ID="${ONAIR_MACOS_SIGN_IDENTITY:--}"
 SIGN_OPTS=""
+# a Developer ID is set: a signing step that fails stops the build (an unsigned or half-signed app must never be shipped as signed);
+# ad hoc (no identity): a failed step is only a warning, the app is checked by the start check either way
+sign_fail() { if [ "$SIGN_ID" != "-" ]; then echo "error: $*"; exit 1; else echo "warning: $*"; fi; }
 if [ "$SIGN_ID" != "-" ]; then SIGN_OPTS="--options runtime --timestamp --entitlements packaging/macos/entitlements.plist"; fi
 python3 tools/package/scrub_paths.py "$APP"   # no build-machine paths in the shipped files (before signing)
 # data files next to the program (the RX888 firmware in MacOS/codecs) must carry a signature too, or signing the app stops with "code object is not signed at all"
 for f in "$APP"/Contents/Frameworks/*.dylib "$APP"/Contents/Frameworks/SoapySDR/modules/* "$APP"/Contents/MacOS/codecs/*; do
   if [ -L "$f" ] || [ ! -f "$f" ]; then continue; fi
-  codesign --force $SIGN_OPTS -s "$SIGN_ID" "$f" || echo "warning: could not sign $f"
+  codesign --force $SIGN_OPTS -s "$SIGN_ID" "$f" || sign_fail "could not sign $f"
 done
 # the second program (onair-server) and any other helper in MacOS/ must be signed before the app, or the app signature stops with "code object is not signed at all"
 for f in "$APP"/Contents/MacOS/*; do
   if [ -L "$f" ] || [ ! -f "$f" ] || [ "$(basename "$f")" = "OnAir" ]; then continue; fi
-  codesign --force $SIGN_OPTS -s "$SIGN_ID" "$f" || echo "warning: could not sign $f"
+  codesign --force $SIGN_OPTS -s "$SIGN_ID" "$f" || sign_fail "could not sign $f"
 done
 # no --deep: every library and module inside is signed above, and a folder name with an extension (SoapySDR "modules0.8") is read as a malformed bundle, hence "modules"
 codesign --force $SIGN_OPTS -s "$SIGN_ID" "$APP" || { echo "Signing the app failed"; codesign -dvvv "$APP" 2>&1 | head -20; exit 1; }
+codesign --verify --deep --strict "$APP" || { echo "error: codesign --verify --deep --strict failed on the finished app"; exit 1; }
+tools/package/check_binaries.sh macos "$APP" || { echo "error: binary check of the app failed"; exit 1; }
 STAGE=$BUILD/dmg
 rm -rf $STAGE && mkdir -p $STAGE
-cp -R "$APP" $STAGE/
+cp -cR "$APP" $STAGE/   # -c: APFS clone, the staging copy takes no space
 ln -s /Applications $STAGE/Applications
 DMG="$BUILD/OnAir-$VERSION-macos-$ARCH.dmg"
 rm -f "$DMG"
-hdiutil create -volname "OnAir $VERSION" -srcfolder $STAGE -ov -format UDZO "$DMG" >/dev/null
+# -size: hdiutil's own estimate of the temporary image can be too small ("No space left on device" with free disk left); the .dmg is compressed, so the spare room is not shipped
+SIZE_MB=$(($(du -sm $STAGE | cut -f1) * 5 / 4 + 200))
+df -h .; du -sh $STAGE; echo "temporary image: ${SIZE_MB} MB"
+hdiutil create -volname "OnAir SDR $VERSION" -srcfolder $STAGE -size "${SIZE_MB}m" -ov -format UDZO "$DMG" >/dev/null || { df -h; exit 1; }
 if [ "$SIGN_ID" != "-" ]; then
   codesign --force --timestamp -s "$SIGN_ID" "$DMG" || { echo "Signing the disk image failed"; exit 1; }
   if [ -n "${ONAIR_NOTARY_KEY_FILE:-}" ] && [ -n "${ONAIR_NOTARY_KEY_ID:-}" ] && [ -n "${ONAIR_NOTARY_ISSUER:-}" ]; then
     xcrun notarytool submit "$DMG" --key "$ONAIR_NOTARY_KEY_FILE" --key-id "$ONAIR_NOTARY_KEY_ID" --issuer "$ONAIR_NOTARY_ISSUER" --wait || { echo "Notarisation failed"; exit 1; }
-    xcrun stapler staple "$DMG" || echo "warning: could not staple the ticket (Gatekeeper checks online instead)"
+    xcrun stapler staple "$DMG" || { echo "error: could not staple the notarisation ticket"; exit 1; }
+    xcrun stapler validate "$DMG" || { echo "error: the stapled ticket does not validate"; exit 1; }
   else
     echo "signed, not notarised (no ONAIR_NOTARY_* variables)"
   fi

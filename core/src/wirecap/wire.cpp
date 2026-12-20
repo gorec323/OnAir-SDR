@@ -3,6 +3,7 @@
 
 // Wireshark output: the hub (wire.h). One worker thread does all file and socket work, so a decoder only ever copies a packet into a queue.
 // It runs only while at least one switch is on: with all off there is no thread, no open port and no file.
+#include "dect2/common/incognito.h"
 #include "dect2/wirecap/wire.h"
 #include "../net/netcompat.h"
 #include <algorithm>
@@ -74,7 +75,7 @@ struct Client {
 };
 
 struct FileState {
-    std::ofstream f;
+    dect2::SaveStream f;
     std::string path, error;
     uint64_t written = 0;
     bool open = false, full = false;
@@ -121,7 +122,7 @@ struct Hub::Impl {
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);      // this computer only
         a.sin_port = htons((uint16_t)wc.streamPort);
-        if (bind(s, (sockaddr*)&a, sizeof a) != 0 || listen(s, 8) != 0) { sockClose(s); return; }
+        if (dect2::netgate::bind(s, (sockaddr*)&a, sizeof a) != 0 || listen(s, 8) != 0) { sockClose(s); return; }
         setNonBlocking(s);
         listener = s;
         socklen_t al = sizeof a;
@@ -148,7 +149,7 @@ struct Hub::Impl {
             udpTo.sin_port = htons((uint16_t)wc.gsmtapPort);
             addrinfo hints{}, *res = nullptr;
             hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
-            if (getaddrinfo(wc.gsmtapHost.c_str(), nullptr, &hints, &res) == 0 && res) {
+            if (dect2::netgate::resolve(wc.gsmtapHost.c_str(), nullptr, &hints, &res) == 0 && res) {
                 udpTo.sin_addr = ((sockaddr_in*)res->ai_addr)->sin_addr;
                 udp = socket(AF_INET, SOCK_DGRAM, 0);
                 if (udp != kBadSock) { setNonBlocking(udp); udpOk = true; }
@@ -180,7 +181,7 @@ struct Hub::Impl {
             fl.f.open(p, std::ios::binary | std::ios::trunc);
             if (!fl.f) { std::lock_guard<std::mutex> lk(mu); st[c].error = "cannot create the file in " + wc.dir; fl.error = st[c].error; return; }
             const Bytes shb = pcapngSectionHeader("OnAir");
-            const Bytes idb = pcapngInterface(kChans[c].linktype, std::string("onair_") + kChans[c].id, std::string("OnAir: ") + kChans[c].display);
+            const Bytes idb = pcapngInterface(kChans[c].linktype, std::string("onair_") + kChans[c].id, std::string("OnAir SDR: ") + kChans[c].display);
             fl.f.write((const char*)shb.data(), (std::streamsize)shb.size());
             fl.f.write((const char*)idb.data(), (std::streamsize)idb.size());
             fl.open = true; fl.written = shb.size() + idb.size();
@@ -401,7 +402,7 @@ InstallResult installIntoWireshark(const std::string& program, const std::string
     if (home.empty()) { r.error = "the home folder is not known"; return r; }
     const fs::path src = fs::u8path(program);
     std::error_code ec;
-    if (!fs::is_regular_file(src, ec)) { r.error = "the extcap program was not found next to OnAir: " + program; return r; }
+    if (!fs::is_regular_file(src, ec)) { r.error = "the extcap program was not found next to OnAir SDR: " + program; return r; }
 #ifdef _WIN32
     const fs::path base = fs::u8path(home) / "Wireshark";
 #else
@@ -413,11 +414,11 @@ InstallResult installIntoWireshark(const std::string& program, const std::string
     fs::create_directories(plug, ec);
     if (ec) { r.error = "cannot create " + u8s(plug) + ": " + ec.message(); return r; }
     const fs::path dst = ext / src.filename();
-    fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+    dect2::saveCopyFile(src, dst, fs::copy_options::overwrite_existing, ec);
     if (ec) { r.error = "cannot copy to " + u8s(dst) + ": " + ec.message(); return r; }
     fs::permissions(dst, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add, ec);
     const fs::path lua = plug / "onair.lua";
-    std::ofstream f(lua, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(lua, std::ios::binary | std::ios::trunc);
     f << luaDissectors();
     f.close();
     if (!f) { r.error = "cannot write " + u8s(lua); return r; }

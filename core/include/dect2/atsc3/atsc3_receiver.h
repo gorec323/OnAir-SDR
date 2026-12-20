@@ -57,7 +57,8 @@ public:
     ~Atsc3Receiver();
 
     // A frame's samples (after the bootstrap, at the frame's sample rate); returns false if the frame could not be decoded.
-    bool pushFrame(const cf32* x, size_t n, const Bootstrap& bs);
+    // `prevAp`: the additional parity of this frame's L1-Detail from the frame before (PreambleResult::ap of that frame), if known.
+    bool pushFrame(const cf32* x, size_t n, const Bootstrap& bs, const L1ApInput* prevAp = nullptr);
     // The second half of pushFrame: hands a decoded frame to the link layer. Frames must be committed in order, one at a time.
     bool commitFrame(const FrameResult& fr, const Bootstrap& bs);
     // Samples were lost between the frame committed last and the next one: the time interleavers and the packet reassembly start again.
@@ -124,8 +125,8 @@ private:
     void onUdp(const UdpDatagram& d, int plpId);
     void startRoute();
     void onObject(uint64_t gen, const RouteComponent& c, const RouteObject& o);
-    void deliver(const std::string& key, bool init, bool repeatedInit, const std::vector<uint8_t>& data);   // to the remuxer, init segments once
-    int componentId(const std::string& key);       // the remuxer's id of a component, given on first sight
+    void deliver(const std::string& key, bool init, bool repeatedInit, const std::vector<uint8_t>& data, int service);   // to the remuxer, init segments once; `service`: remuxGen_ as the caller read it, older data is dropped
+    int componentId(const std::string& key, int service);   // the remuxer's id of a component, given on first sight; 0 for data of a service that was left
 
     mutable std::mutex mu_;
     std::map<int, AlpReassembler> reasm_;
@@ -142,11 +143,16 @@ private:
     std::shared_ptr<RouteService> route_;   // shared: onUdp keeps its copy while a service change (another thread) replaces route_
     std::shared_ptr<MmtpService> mmtp_;            // shared for the same reason; an MMTP service counts in routeGen_ as a route does
     std::map<std::string, int> remuxIds_;          // component key -> remux component id
+    int remuxGen_ = 0;                             // the remux's service number (newService), changed under mu_ with the clearing of remuxIds_
     int lastRemuxId_ = 0;                          // the last remux component id given out; ids are not reused after a service change (#650)
     std::map<int, std::vector<uint8_t>> lastInit_;
     struct CtiPlp;
     PlpResult runCti(const PlpResult& in, int probe);   // de-interleaves a CTI PLP's cells in frame order and decodes the FEC blocks that are complete
     std::map<int, std::unique_ptr<CtiPlp>> cti_;   // by PLP id
+    // A PLP in hybrid time interleaving across subframes: the last subframes' cells, which complete one interleaving frame per subframe.
+    struct HtiPlp;
+    PlpResult runHtiInter(const PlpResult& in, int probe);
+    std::map<int, std::unique_ptr<HtiPlp>> hti_;   // by PLP id
     struct Straddle { std::vector<cf32> tail; std::vector<float> tailW; };
     PlpResult joinStraddle(const PlpResult& in);    // the block made of the tail of the last frame and the head of this one goes in front of the whole blocks
     std::map<int, Straddle> straddle_;

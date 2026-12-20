@@ -110,10 +110,10 @@ full scope; what changed is where and how often the work happens.
 
 A worker's check should cost one or a few runners, and the full run happens once per batch, not once per worker:
 
-1. Worker branch, ordinary change: `gh workflow run quick.yml -R adswill/OnAir --ref <branch> -f tests=auto`. One job builds and runs every
+1. Worker branch, ordinary change: `gh workflow run quick.yml -R adswill/OnAir-SDR --ref <branch> -f tests=auto`. One job builds and runs every
    test the change can affect: the changed areas, every test whose sources reach a changed header (the include graph), and the smoke set.
    Nobody picks tests by hand, so a test of another area that the change breaks is in the set when that area's code reaches the change.
-2. Worker branch whose change reaches shared code (quick.yml stops with this command): `gh workflow run ci.yml -R adswill/OnAir --ref
+2. Worker branch whose change reaches shared code (quick.yml stops with this command): `gh workflow run ci.yml -R adswill/OnAir-SDR --ref
    <branch> -f platforms=linux`: the Linux shards of the wide scope (every non-slow test).
 3. Integration branch, after a batch of merges: the push runs `ci.yml` (auto scope; a newer push cancels the older run, so a batch of
    merges costs one run). By hand: `-f scope=wide`, every non-slow test on Linux, macOS and Windows.
@@ -122,7 +122,7 @@ A worker's check should cost one or a few runners, and the full run happens once
    decision 2026-11-27: it no longer blocks each integration batch.
 5. A failed run prints the failed tests and one `quick.yml` command that reruns only them (`tools/ci_failed.py`, the gather jobs'
    summary): fix, rerun those in minutes, then the full scope once.
-6. Wait with one `gh run watch <id> -R adswill/OnAir --exit-status` in the background; never poll.
+6. Wait with one `gh run watch <id> -R adswill/OnAir-SDR --exit-status` in the background; never poll.
 
 ### Measured after
 
@@ -133,7 +133,8 @@ A worker's check should cost one or a few runners, and the full run happens once
 - **Everyday checks skip long tests.** In the `wide` and `area` scopes (worker checks, integ pushes), `tools/ci_select.py` leaves out any test measured over 20 s in `tools/ci_times.tsv` (`--max-seconds`, 0 = no limit). That is 402 of 1,926 non-slow tests, about 37,000 of 42,000 test seconds. They still run in the full scope (nightly, before a release), and immediately when named (`quick.yml tests=...`).
 - **Fail fast.** `quick.yml` compiles the source files the branch changed since its base before anything else, so a compile error ends the job in about a minute.
 - **Re-run only what failed.** A failing quick run prints the `gh workflow run` command for just the failed tests in its summary. The warm cache rebuilds only what changed.
-- **Precompiled headers exist but are off** (`DECT2_PCH`, `DECT2_PCH_APP`). GCC's `.gch` is not byte-identical between builds and ccache hashes it, so with a PCH every CI run would miss the shared warm cache. Turn it on for a cold local build without ccache.
+- **Precompiled headers are on for a build from source and on the CI** (`DECT2_PCH`, `DECT2_PCH_APP`; since 5.3 also `DECT2_PCH_TESTS`, one header shared by the test programs). GCC's `.gch` is not byte-identical between builds and ccache hashes it, so with a PCH every CI run would miss the shared warm cache. `tools/ci_pch_sum.py` writes a checksum of the header's contents that ccache hashes instead when `CCACHE_PCH_EXTSUM=1` (which also turns the headers on there). Measured on a Linux runner (run 49821195952): core 1,394 -> 1,021 s, 90 app files 246 -> 90 s, 200 tests 164 -> 118 s, and a second build found all of 2,594 objects in the cache.
+- **The version number is in `dect2/common/version.h`** (5.3), not in every compile command: a new version compiles only the files that show it.
 - **One shared warm cache, branch deltas only.** Measured 2026-12-01: the 10 GB cache store held ten 0.5 GB branch caches plus 16 compile-part caches per `ci.yml` run, so main's warm caches kept being evicted (macOS 14 MB, Windows 0 MB) and the 4.9 release builds got 0 of 3106 hits. Now:
   - `ccache-warm.yml` on main (and `integ-*`) compiles on 9 runners (Linux 4, macOS 2, Windows 3), is never cancelled, and saves only when every part succeeded; it prunes older copies.
   - `quick.yml` restores main's warm cache, lays the branch's delta over it and saves only the files that are new (`tools/ci_ccache_delta.sh`): a few MB for an ordinary change.
@@ -143,3 +144,20 @@ A worker's check should cost one or a few runners, and the full run happens once
 - **A worker's check never takes the shards.** `quick.yml tests=auto` on a change that reaches shared code (scope wide) used to stop and send the worker to `ci.yml`, ~14 jobs per check, which filled the free plan's 20 runners when a few workers checked at once. It now runs the wide scope's tests up to 5 s (~1200) on its one runner; the integration branch's `ci.yml` runs the rest.
 - **Area checks keep their own tests up to 120 s** (`--area-max-seconds`): the changed area's long tests are the ones most likely to catch the change.
 - **Release packages compile in parallel parts.** Each package (Linux x86_64/arm64 5 parts each, Windows 6, macOS 3 per arch) has compile-part jobs that run the package's own configure and compile every N-th object into a ccache store uploaded as an artifact (`tools/package/prebuild_part.sh`); the package job reads them all and only links. The setup of parts and package is one composite action (`.github/actions/release-setup`). Windows is cross-built on Linux with Homebrew's mingw-w64, the same formula and GCC the prefix was built with (Ubuntu's own mingw-w64 is what failed `check_win_dlls.sh` before). Measured before: Windows 106 min, macOS 64-90, Linux 55, all with 0 cache hits.
+
+## 5.3: the caches that were never read
+
+Measured on 2026-12-15: a release took 110 to 196 minutes, a nightly full run 131, and every Linux build compiled from nothing. The causes were in the set-up, not in the amount of code:
+
+| what was slow | cause | change |
+|---|---|---|
+| release package jobs compiled everything again after the compile parts had done it (Windows 68 min with 0 of 2866 files found, Linux x86_64 67, macOS 16) | `release.yml` did not set `CCACHE_COMPILERCHECK`, so ccache knew the compiler by its file date, and that differs from runner to runner | `content` in every workflow that uses ccache |
+| `ci.yml` never found what the warm-up had compiled | the warm-up used `content`, `ci.yml` the file date: two different hashes | the same |
+| no warm cache for Linux and macOS at all | one merge waited for all platforms; the cold macOS parts were stopped at 60 minutes every night, so nothing was saved | a merge per platform; a part stops by itself (`tools/ci_objs.py --minutes`) and saves what it has, the next run goes on from there |
+| the caches did not fit GitHub's 10 GB | two nights of release caches, each with files of older builds | the nightly saves only what its build used and deletes the older copies at once |
+| release start checks 50 to 83 min | the click-through ran after the start check in one job | jobs of its own (Windows 4, macOS 5, Linux 8), still required for a release |
+| 16 hostile-input tests of 30 min each | 8 s of waiting after each of 3300 short files | 1.5 s once the whole file was read |
+| `scan_bench` hit its 50 min limit | one process for 2000 sweeps | 8 tests over the same sweeps |
+| tests of 200 s in the quick check | new tests had no recorded time and counted as 5 s | `tools/ci_times.tsv` from run 49654505553 |
+
+`tools/release/release.sh` starts the packages while `ci.yml` still runs on the commit and drafts nothing before it is green. A branch can warm its own cache: `gh workflow run ccache-warm.yml --ref <branch>`; its quick checks then start from it. An app that prints PASS in the click-through but does not close is stopped after 60 s with a crash report instead of holding the job for 50 minutes.

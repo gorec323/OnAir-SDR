@@ -1,5 +1,7 @@
 // SondeHub radiosonde upload (sondehub.h): the telemetry and listener JSON, gzip, the batch and the upload thread.
 // The HTTPS requests go through the app's HTTP client (dect2/tv/iptv.h: OpenSSL on Linux, the system TLS on macOS and Windows).
+#include "dect2/common/incognito.h"
+#include "dect2/net/map_guard.h"
 #include "dect2/net/sondehub.h"
 #include "dect2/net/sonde_activity.h"
 #include "dect2/common/thread_name.h"
@@ -27,13 +29,11 @@
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #endif
 #include "../../../third_party/stb/stb_image_write.h"
+#include "dect2/common/version.h"
 #if defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
 
-#ifndef ONAIR_VERSION
-#define ONAIR_VERSION "dev"
-#endif
 
 namespace dect2 {
 namespace sondehub {
@@ -93,7 +93,7 @@ bool identify(const SondeInfo& s, Ident& id, std::string* why) {
         if (startsWith(s.subtype, "MRZ-N1")) id.subtype = "MRZ-N1";
         break;
     case SondeMeisei: id.manufacturer = "Meisei"; id.type = "iMS-100"; id.serial = afterDash(ser); id.slow = true; break;
-    case SondeImet: return no("iMet-1/4 send no serial number: not uploaded (auto_rx makes one up from data OnAir does not have)");
+    case SondeImet: return no("iMet-1/4 send no serial number: not uploaded (auto_rx makes one up from data OnAir SDR does not have)");
     default: return no("sonde type not known to SondeHub");
     }
     if (!serialChars(id.serial)) return no("serial number has unexpected characters");
@@ -104,7 +104,7 @@ bool identify(const SondeInfo& s, Ident& id, std::string* why) {
     return true;
 }
 
-const char* const kOffNote = "SondeHub upload is switched off until SondeHub has validated OnAir's decoders (see issue #526)";
+const char* const kOffNote = "SondeHub upload is switched off until SondeHub has validated OnAir SDR's decoders (see issue #526)";
 bool allowed() { const char* e = std::getenv("ONAIR_SONDEHUB"); return e && std::string(e) == "1"; }
 std::string logPath() { const char* e = std::getenv("ONAIR_SONDEHUB_LOG"); return allowed() && e ? std::string(e) : std::string(); }
 
@@ -216,11 +216,10 @@ std::string jsonArray(const std::vector<std::string>& v) {
 
 uint32_t crc32(const void* data, size_t n) {
     static uint32_t tab[256];
-    static bool init = false;
-    if (!init) {
+    [[maybe_unused]] static const bool init = [&] {
         for (uint32_t i = 0; i < 256; i++) { uint32_t c = i; for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; tab[i] = c; }
-        init = true;
-    }
+        return true;
+    }();
     uint32_t c = 0xFFFFFFFFu;
     const uint8_t* p = (const uint8_t*)data;
     for (size_t i = 0; i < n; i++) c = tab[(c ^ p[i]) & 0xFF] ^ (c >> 8);
@@ -352,7 +351,7 @@ struct SondeHub::Impl {
         double wait;
         { std::lock_guard<std::mutex> lk(mu); base = cfg.server; wait = tm.retryWaitS; }
         while (!base.empty() && base.back() == '/') base.pop_back();
-        if (base.compare(0, 8, "https://") == 0 && !iptv::httpsAvailable()) { err = "this build of OnAir has no HTTPS support (on Linux: OpenSSL 3), so SondeHub cannot be reached"; return 0; }
+        if (base.compare(0, 8, "https://") == 0 && !iptv::httpsAvailable()) { err = "this build of OnAir SDR has no HTTPS support (on Linux: OpenSSL 3), so SondeHub cannot be reached"; return 0; }
         int code = 0;
         for (int tryNo = 0; tryNo < 5; tryNo++) {
             if (tryNo) {
@@ -375,7 +374,7 @@ struct SondeHub::Impl {
         if (lp.empty()) return;
         std::string a = ans.size() > 2000 ? ans.substr(0, 2000) + "..." : ans;
         for (char& ch : a) if (ch == '\n' || ch == '\r') ch = ' ';
-        if (FILE* f = fopen(lp.c_str(), "ab")) { fprintf(f, "# %s: %s%s%s\n", what.c_str(), code ? ("HTTP " + std::to_string(code)).c_str() : "no answer", a.empty() ? "" : " ", a.empty() ? err.c_str() : a.c_str()); fclose(f); }
+        if (FILE* f = dect2::saveFopen(lp.c_str(), "ab")) { fprintf(f, "# %s: %s%s%s\n", what.c_str(), code ? ("HTTP " + std::to_string(code)).c_str() : "no answer", a.empty() ? "" : " ", a.empty() ? err.c_str() : a.c_str()); fclose(f); }
     }
 
     void doListener(const SondeHubConfig& c, const SondeHubStation& s, uint64_t myGen) {
@@ -497,7 +496,7 @@ void SondeHub::frame(const SondeInfo& s, double wallUtc) {
     if (I.batch.add(id.serial, id.frame, js, id.slow, steadyNowSec())) {
         I.sondesInBatch.insert(id.type + ":" + id.serial);
         const std::string lp = sondehub::logPath();   // developers: every submitted object, one JSON per line
-        if (!lp.empty()) { if (FILE* f = fopen(lp.c_str(), "ab")) { fputs(js.c_str(), f); fputc('\n', f); fclose(f); } }
+        if (!lp.empty()) { if (FILE* f = dect2::saveFopen(lp.c_str(), "ab")) { fputs(js.c_str(), f); fputc('\n', f); fclose(f); } }
     }
     else if (I.batch.size() >= sondehub::Batch::kMax) I.stat.dropped++;
 }

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Tools > TX studio: a bench for making and checking a transmit signal WITHOUT a radio. Pick a mode, edit its parameters and payload, see the signal
+// Advanced > Signal generators > TX studio: a bench for making and checking a transmit signal WITHOUT a radio. Pick a mode, edit its parameters and payload, see the signal
 // (spectrum, waterfall, constellation, time view), read the measurements (occupied bandwidth, PAPR, ACPR / mask), run the app's own decoder on it with
 // an optional noise / offset / fading impairment, and save it as an IQ file with a metadata file (or sweep a parameter into many files).
 // The signal comes from the same generators and output stage as the Transmit panel (makeTxGenerator), but nothing here opens a radio or transmits,
 // and none of the Arm / licence / band-plan code is touched. The engine is core/src/tx/tx_studio.cpp, the measurements core/src/tx/tx_measure.cpp.
 #include "../ui/view_switch.h"
+#include "../ui/window_groups.h"
 #include "tx_state.h"
 #include "../ui/typography.h"
 #include "../ui/icons.h"
@@ -302,7 +303,7 @@ void settingsColumn(Studio& s) {
     ImGui::SetNextItemWidth(110 * gUi);
     ImGui::InputDouble(tr("Centre frequency (MHz, file info only)"), &s.centerMhz, 0, 0, "%.6f");
     if (dect2::txModeFinite(m)) ImGui::TextDisabled("%s", tr("This signal ends by itself (a message or file): it may be shorter than the length."));
-    if (ImGui::CollapsingHeader(trw("Advanced parameters"))) advancedPanel(s.ui, m, false);
+    if (typo::collapsingHeader(trw("Advanced parameters"))) advancedPanel(s.ui, m, false);
 }
 
 // IQ scatter of the samples in the time window
@@ -441,7 +442,7 @@ void measureTab(Studio& s) {
 }
 
 void checkTab(Studio& s) {
-    ImGui::TextWrapped("%s", tr("Runs OnAir's own receiver on the signal above (with the impairments set here) and reports whether it decodes. The signal is played from a temporary file; no radio is used."));
+    ImGui::TextWrapped("%s", tr("Runs OnAir SDR's own receiver on the signal above (with the impairments set here) and reports whether it decodes. The signal is played from a temporary file; no radio is used."));
     ImGui::Checkbox(tr("Noise"), &s.useSnr);
     ImGui::SameLine();
     ImGui::BeginDisabled(!s.useSnr);
@@ -532,7 +533,7 @@ bool openInDecoder(App& a, Studio& s, const std::string& dataPath, const std::st
     }
     a.devIdx = fileIdx;
     for (const auto& m : allModes())
-        if (txModeForList(m.family, m.subId, 1) == s.mode) { selectMode(a, m.family, m.subId); break; }
+        if (txModeForList(m.family, m.subId, 1) == (s.mode == dect2::txModeById("hamtv") ? dect2::txModeById("atv") : s.mode)) { selectMode(a, m.family, m.subId); break; }
     a.engine.log("TX studio: " + dataPath);
     s.saveMsg = tr("Opened as the IQ file source and the mode is selected. Press Start in the receiver.");
     return true;
@@ -639,8 +640,7 @@ void txStudioWindow(App& a) {
         if (const TxModeSpec* rm = rxMode(a)) chooseStudioMode(s, *rm);
         else if (!dect2::txModes().empty()) chooseStudioMode(s, dect2::txModes().front());
     }
-    firstWindowSize(1180 * gUi, 780 * gUi);
-    if (!ImGui::Begin(trw("TX studio"), &a.txStudioOpen)) { ImGui::End(); return; }
+    if (!toolTabBegin(a, &App::txStudioOpen)) { ImGui::End(); return; }
 
     // a finished job
     if (s.jobRunning && s.job.valid() && s.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {

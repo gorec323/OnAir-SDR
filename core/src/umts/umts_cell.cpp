@@ -5,6 +5,7 @@
 #include "dect2/umts/umts_cell.h"
 #include "dect2/umts/umts_bch.h"
 #include "dect2/common/stable_random.h"
+#include <numeric>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -220,6 +221,7 @@ std::vector<UmtsCell> searchBlock(const cf32* x2, size_t n, double maxCfoHz, int
             if (bi.haveMib) { cell.mcc = bi.mcc; cell.mnc = bi.mnc; cell.mncDigits = bi.mncDigits; }
             if (bi.haveSib3) cell.cellIdentity = bi.cellIdentity;
             if (bi.haveSib1) cell.cnDomains = bi.cnDomains;
+            cell.bch = bi;
         }
         bool dup = false;
         for (auto& f : found) if (f.scramblingCode == cell.scramblingCode) dup = true;

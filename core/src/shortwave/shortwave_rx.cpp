@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Shortwave receiver: the general receiver plus one-click decoders on the same channel (see shortwave_rx.h).
+#include "dect2/common/incognito.h"
 #include "dect2/shortwave/shortwave_rx.h"
 #include "dect2/shortwave/shortwave_tel.h"
 #include "dect2/general/general_tel.h"
@@ -200,7 +201,7 @@ private:
             const auto& f = t.freedv;
             st.state = f.mode >= 0 ? 2 : 0;
             st.valid = f.mode >= 0;
-            if (!f.libFound) st.note = "needs the Codec2 library (libcodec2), which OnAir does not ship";
+            if (!f.libFound) st.note = "needs the Codec2 library (libcodec2), which OnAir SDR does not ship";
             else st.note.clear();
             snprintf(b, sizeof b, "FreeDV: %s", f.mode >= 0 ? "sync" : (f.libFound ? "no sync" : "no library"));
             st.status = b;
@@ -553,7 +554,7 @@ bool ShortwaveReceiver::saveDecoderText(Dec d, const std::string& path, std::str
         for (const auto& s : p_->snapDec) if (s.id == (int)d) text = s.text;
     }
     if (text.empty()) { if (err) *err = "nothing decoded yet"; return false; }
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(path, std::ios::binary | std::ios::trunc);
     if (!f) { if (err) *err = "cannot write " + path; return false; }
     f << text;
     return (bool)f;
@@ -632,7 +633,7 @@ void ShortwaveReceiver::Impl::doLog(Run& r, int id) {
         r.logPath = r.logDir + "/" + swr::decoderInfo((Dec)id).key + "_" + b + ".txt";
     }
     logPaths[id] = r.logPath;
-    std::ofstream f(r.logPath, std::ios::binary | std::ios::app);
+    dect2::SaveStream f(r.logPath, std::ios::binary | std::ios::app);
     if (f) f << delta;
 }
 

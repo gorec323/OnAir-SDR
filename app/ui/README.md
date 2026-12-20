@@ -1,12 +1,12 @@
 # app/ui
 
-Shared look and widgets: ImGui widgets, theme and contrast, the toolbar (toolbar*.cpp, statusbar.cpp, the mode table and selector), the new interface shell (ui2*.cpp), the classic layout (draw_ui.cpp), ui_common (helpers several screens share), scaling, icons, the mascot, the pop-out video window, the first-run wizard and the layout checker.
+Shared look and widgets: ImGui widgets, theme and contrast, the toolbar (toolbar*.cpp, statusbar.cpp, the mode table and selector), the main window (ui2*.cpp, docs/UI-LAYOUT.md; draw_ui.cpp is its root), ui_common (helpers several screens share), scaling, icons, the mascot, the pop-out video window, the first-run wizard and the layout checker.
 
 Same topic folder as core/src/<topic>/; see ARCHITECTURE.md. Mode folders hold one decoder mode each.
 
 ## Touch interface
 
-`App::touchUi` (saved as `touchUi`; `--touch` on the command line, View side panel > Touch interface, the "Touch" button of the classic top bar) is a theme / layout mode, not a second set of panels. The panels, tabs and widgets are the ones of the normal interface; touch.cpp raises their metrics and touch_shell.cpp arranges them.
+`App::touchUi` (saved as `touchUi`; `--touch` on the command line, View side panel > Touch interface) is a theme / layout mode, not a second set of panels. The panels, tabs and widgets are the ones of the normal interface; touch.cpp raises their metrics and touch_shell.cpp arranges them.
 
 | File | What it does |
 |---|---|
@@ -23,4 +23,4 @@ Dev: `--touchsheet keypad[:7.1] | step | modes | menu | gain | vol | tuner | mor
 
 Screens converted: the shell (dock, top bar, mode picker, keypad, step, gain, volume, tuner, more, menu), the main tabs and the TX panel (through the scaled metrics and drag scrolling), settings and every popup (bottom sheets), results tables (drag scroll, 48 px rows). Left as scaled-up desktop layouts: the map and ADS-B full-screen windows (pan with one finger, buttons for zoom), the Signal workbench, per-mode panels with fixed pixel widths (they stay usable, some columns are tight in portrait), the scanner, passes and gallery windows (full screen on a narrow display, desktop layout inside).
 
-First start on a small screen (#139): when the primary monitor's usable area is 1100 points wide or less (or 560 high or less: 800 x 480, 1024 x 600, 720 x 720) and the user never chose, OnAir starts in the touch interface once (`touch::autoTouch()` in `touch_logic.h`, main.cpp; saved as `touchAutoSeen`). View > Touch interface turns it off and the choice is kept. The saved `touchUi` key is not a choice by itself (every save writes it), so an upgraded install gets the automatic start once too (`touch::touchChosen()`).
+First start on a small screen (#139): when the primary monitor's usable area is 1100 points wide or less (or 560 high or less: 800 x 480, 1024 x 600, 720 x 720) and the user never chose, OnAir SDR starts in the touch interface once (`touch::autoTouch()` in `touch_logic.h`, main.cpp; saved as `touchAutoSeen`). View > Touch interface turns it off and the choice is kept. The saved `touchUi` key is not a choice by itself (every save writes it), so an upgraded install gets the automatic start once too (`touch::touchChosen()`).

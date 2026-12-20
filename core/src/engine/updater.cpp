@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/net/netgate.h"
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/diag.h"
 #include "dect2/engine/updater.h"
@@ -490,6 +492,15 @@ void spawnDetached(const std::string& script, const std::vector<std::string>& ar
 // closing OnAir never waits for a download. The exit code of curl; kCurlMissing when it could not be started, kCurlCancelled when stopped.
 constexpr int kCurlMissing = -2, kCurlCancelled = -1;
 int runCurl(const std::vector<std::string>& args, std::string* out, const std::atomic<bool>& cancel, const std::function<void()>& tick = {}) {
+    if (netgate::active()) {   // incognito: every address on the command line must be this computer, and there must be one
+        bool local = false;
+        for (const std::string& a : args) {
+            if (a.find("://") == std::string::npos) continue;
+            if (!netgate::urlAllowed(a)) return 7;   // curl's "could not connect"
+            local = true;
+        }
+        if (!local) return 7;
+    }
 #if defined(__EMSCRIPTEN__)
     return webCurl(args, out, cancel, tick);
 #elif defined(_WIN32)
@@ -721,7 +732,7 @@ std::string updateResultPath() { const std::string t = tempRoot(); return t + (t
 // ---------------------------------------------------------------- the updater
 
 Updater::Updater(const std::string& v) : current_(v) {
-    api_ = "https://api.github.com/repos/adswill/OnAir/releases?per_page=12";
+    api_ = "https://api.github.com/repos/adswill/OnAir-SDR/releases?per_page=12";
     if (const char* e = getenv("ONAIR_UPDATE_URL")) if (*e) setApiUrl(e);
     const std::string ai = appImagePath();   // started from an AppImage: the program file is the AppImage, not the copy in its temporary mount
     setExecutable(ai.empty() ? executablePath() : ai, ai.empty() ? -1 : (int)InstallKind::LinuxAppImage);
@@ -754,7 +765,7 @@ void Updater::loadResult() {
     if (!f) return;
     const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     f.close();
-    std::remove(path.c_str());   // shown once
+    dect2::saveRemoveC(path.c_str());   // shown once
     const UpdateResult r = parseUpdateResult(text);
     std::lock_guard<std::mutex> lk(mu_);
     st_.lastResult = r;
@@ -781,8 +792,8 @@ bool mirrorEnabled(const MirrorConfig& c) {
 }
 
 bool isOfficialUrl(const std::string& u) {
-    return u.compare(0, 44, "https://api.github.com/repos/adswill/OnAir/r") == 0
-        || u.compare(0, 42, "https://github.com/adswill/OnAir/releases/") == 0;
+    return u.compare(0, 48, "https://api.github.com/repos/adswill/OnAir-SDR/r") == 0
+        || u.compare(0, 46, "https://github.com/adswill/OnAir-SDR/releases/") == 0;
 }
 
 static std::string percentEncode(const std::string& s) {
@@ -870,7 +881,7 @@ int Updater::fetchWithFallback(const std::string& url, std::string* body, const 
     if (!mirrorEnabled(mirror_)) return rc;
     const std::string m = mirrorUrl(mirror_.tmpl, url, insecure_);
     if (m.empty()) return rc == 0 ? 1 : rc;
-    if (!outFile.empty()) std::remove(outFile.c_str());
+    if (!outFile.empty()) dect2::saveRemoveC(outFile.c_str());
     if (body) body->clear();
     const int rc2 = fetch(m, body, outFile, maxTime, maxBytes, tick);
     if (rc2 == 0 && body && body->empty()) return 22;
@@ -991,17 +1002,17 @@ void Updater::runDownload() {
         std::lock_guard<std::mutex> lk(mu_);
         st_.done = sz;
     });
-    if (cancel_) { setPhase(Phase::Failed, "cancelled"); std::remove(file_.c_str()); return; }
-    if (rc != 0) { DIAG(391291, "Downloading the update package %s failed with the transfer code %d, so the partial file is removed.", r.version.c_str(), rc); setPhase(Phase::Failed, curlError(rc, "the download")); std::remove(file_.c_str()); return; }
+    if (cancel_) { setPhase(Phase::Failed, "cancelled"); dect2::saveRemoveC(file_.c_str()); return; }
+    if (rc != 0) { DIAG(391291, "Downloading the update package %s failed with the transfer code %d, so the partial file is removed.", r.version.c_str(), rc); setPhase(Phase::Failed, curlError(rc, "the download")); dect2::saveRemoveC(file_.c_str()); return; }
     std::string err;
     {
         std::ifstream f(file_, std::ios::binary | std::ios::ate);
         const uint64_t sz = f ? (uint64_t)f.tellg() : 0;
-        if (r.size && sz != r.size) { DIAG_ERROR(790016, "The downloaded update file has %llu bytes instead of the listed %llu, so it is deleted and not installed.", (unsigned long long)sz, (unsigned long long)r.size); setPhase(Phase::Failed, "the downloaded file has the wrong size (" + std::to_string(sz) + " of " + std::to_string(r.size) + " bytes): not installing it"); std::remove(file_.c_str()); return; }
+        if (r.size && sz != r.size) { DIAG_ERROR(790016, "The downloaded update file has %llu bytes instead of the listed %llu, so it is deleted and not installed.", (unsigned long long)sz, (unsigned long long)r.size); setPhase(Phase::Failed, "the downloaded file has the wrong size (" + std::to_string(sz) + " of " + std::to_string(r.size) + " bytes): not installing it"); dect2::saveRemoveC(file_.c_str()); return; }
     }
     const std::string got = sha256File(file_, &err);
     if (got.empty()) { setPhase(Phase::Failed, err.empty() ? "the download is missing" : err); return; }
-    if (r.sha256.size() == 64 && got != r.sha256) { DIAG_ERROR(368149, "The downloaded update file does not match its listed checksum, so it is deleted and not installed."); setPhase(Phase::Failed, "the downloaded file does not match its checksum: not installing it"); std::remove(file_.c_str()); return; }
+    if (r.sha256.size() == 64 && got != r.sha256) { DIAG_ERROR(368149, "The downloaded update file does not match its listed checksum, so it is deleted and not installed."); setPhase(Phase::Failed, "the downloaded file does not match its checksum: not installing it"); dect2::saveRemoveC(file_.c_str()); return; }
     { std::lock_guard<std::mutex> lk(mu_); st_.done = st_.total = std::max<uint64_t>(st_.total, st_.done); }
     setPhase(Phase::Preparing);
     if (!prepare(file_, err)) { DIAG(652262, "Preparing the downloaded update for installation failed (%s), so it is not installed.", err.c_str()); setPhase(Phase::Failed, err); return; }
@@ -1048,8 +1059,8 @@ bool Updater::prepare(const std::string& file, std::string& err) {
         // the new AppImage is copied next to the old one (same volume, so that swapping them is a rename); it has to be a real AppImage
         if (!looksLikeAppImage(file)) { err = "the downloaded file is not an AppImage: not installing it"; return false; }
         const std::string stage = exe_ + ".new";
-        std::remove(stage.c_str());
-        if (runCommand("cp " + shq(file) + " " + shq(stage)) != 0 || !fileExists(stage)) { err = "the new version could not be written next to the installed one (no permission to write in " + dirOf(exe_) + "?)"; std::remove(stage.c_str()); return false; }
+        dect2::saveRemoveC(stage.c_str());
+        if (runCommand("cp " + shq(file) + " " + shq(stage)) != 0 || !fileExists(stage)) { err = "the new version could not be written next to the installed one (no permission to write in " + dirOf(exe_) + "?)"; dect2::saveRemoveC(stage.c_str()); return false; }
 #ifndef _WIN32
         chmod(stage.c_str(), 0755);
 #endif
@@ -1064,8 +1075,8 @@ bool Updater::prepare(const std::string& file, std::string& err) {
         staged_ = file;
         return true;
     default:
-        DIAG_DEBUG(438976, "The update package cannot be prepared because this copy of OnAir is not an install that can replace itself.");
-        err = "this copy of OnAir cannot replace itself";
+        DIAG_DEBUG(438976, "The update package cannot be prepared because this copy of OnAir SDR is not an install that can replace itself.");
+        err = "this copy of OnAir SDR cannot replace itself";
         return false;
     }
 }
@@ -1085,10 +1096,10 @@ bool Updater::apply(bool restart, std::string* err) {
         // the file sits in a folder the user can write to and is about to run with administrator rights: look at it once more
         if (sum.size() == 64 && sha256File(staged_) != sum) return fail("Update not installed: the downloaded file changed after it was checked");
         const std::string result = updateResultPath();
-        std::remove(result.c_str());
+        dect2::saveRemoveC(result.c_str());
         const std::string script = dir + "\\apply.cmd";
         {
-            std::ofstream o(script, std::ios::binary);
+            dect2::SaveStream o(script, std::ios::binary);
             // the paths come from the system in the ANSI code page; the script is UTF-8
             auto utf8 = [](const std::string& a) {
                 if (a.empty()) return a;
@@ -1138,7 +1149,7 @@ bool Updater::apply(bool restart, std::string* err) {
         const bool ai = kind_ == InstallKind::LinuxAppImage;
         const std::string target = mac ? exe_.substr(0, exe_.find(".app/Contents/MacOS/") + 4) : ai ? exe_ : dirOf(dirOf(exe_));
         const std::string script = dir + "/apply.sh";
-        std::ofstream o(script);
+        dect2::SaveStream o(script);
         o << "#!/bin/sh\n"
           << "PID=$1; TARGET=\"$2\"; NEW=\"$3\"; RESTART=$4; LAUNCH=\"$5\"\n"
           << "i=0; while kill -0 \"$PID\" 2>/dev/null && [ $i -lt 240 ]; do sleep 0.5; i=$((i+1)); done\n"
@@ -1165,7 +1176,7 @@ bool Updater::apply(bool restart, std::string* err) {
         return false;
     }
 #endif
-    if (err) *err = "this copy of OnAir cannot replace itself";
+    if (err) *err = "this copy of OnAir SDR cannot replace itself";
     return false;
 }
 
@@ -1175,13 +1186,15 @@ void Updater::openReleasePage() const {
         std::lock_guard<std::mutex> lk(mu_);
         url = st_.release.pageUrl;
         // after a failed installation the page of the version that did not install
-        if (url.empty() && st_.lastResult.found && !st_.lastResult.ok) url = "https://github.com/adswill/OnAir/releases/tag/v" + st_.lastResult.version;
+        if (url.empty() && st_.lastResult.found && !st_.lastResult.ok) url = "https://github.com/adswill/OnAir-SDR/releases/tag/v" + st_.lastResult.version;
     }
-    if (url.empty()) url = "https://github.com/adswill/OnAir/releases";
+    if (url.empty()) url = "https://github.com/adswill/OnAir-SDR/releases";
     openUrl(url);
 }
 
 void openUrl(const std::string& url) {
+    if (std::getenv("DECT2_NO_EXTERNAL")) return;   // the click-through test (docs/UI-DRIVE.md)
+    if (!netgate::programAllowed()) return;   // incognito: the browser, file manager or player would keep what it is shown
 #if defined(_WIN32)
     ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 #elif defined(__APPLE__)
@@ -1196,7 +1209,7 @@ int curlDownloadFile(const std::string& url, const std::string& outFile, uint64_
     if (url.compare(0, 8, "https://") != 0) return 1;
     const std::vector<std::string> a = {"-fsSL", "--connect-timeout", "15", "--max-time", std::to_string(maxTime), "--max-redirs", "5", "--max-filesize", std::to_string(maxBytes),
                                         "--speed-limit", "1000", "--speed-time", "40", "--proto", "=https", "--proto-redir", "=https", "--retry", "2",
-                                        "-H", "User-Agent: OnAir", "-o", outFile, url};
+                                        "-H", "User-Agent: OnAir SDR", "-o", outFile, url};
     return runCurl(a, nullptr, cancel, tick);
 }
 int curlRun(const std::vector<std::string>& args, std::string* out, const std::atomic<bool>& cancel) { return runCurl(args, out, cancel, {}); }

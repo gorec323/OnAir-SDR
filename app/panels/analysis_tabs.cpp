@@ -3,6 +3,7 @@
 
 // receiver analysis tabs: sync, history, frame map, signalling, constellations, channel, impulse, SNR, FEC, transport stream, log
 #include "../app.h"
+#include "dect2/common/incognito.h"
 #include "dect2/t2/tv_diag.h"
 #include <cmath>
 #include <ctime>
@@ -57,7 +58,7 @@ void syncTab(App& a) {
         plt::SetupAxisTicks(plt::X1, pos, kNumGi, lab);
         float sc[kNumGi], x[kNumGi];
         for (int i = 0; i < kNumGi; i++) { sc[i] = rx.giScore[i]; x[i] = (float)i; }
-        plt::Spec bs; bs.FillColor = pal::dev() ? pal::accent(0.85f) : ImVec4(0.45f, 0.65f, 1.0f, 0.85f);
+        plt::Spec bs; bs.FillColor = pal::accent(0.85f);
         plt::PlotBars("gi", x, sc, kNumGi, 0.7, bs);
         plt::EndPlot();
     }
@@ -92,7 +93,7 @@ void historyTab(App& a) {
         plt::SetupAxisLimits(plt::X1, -a.histWindow, 0, plt::Cond_Always);
         if (fixed) plt::SetupAxisLimits(plt::Y1, ymin, ymax, plt::Cond_Once);
         int k = 0;
-        const ImVec4 cols[3] = {pal::dev() ? pal::accent() : ImVec4(0.45f, 0.75f, 1, 1), ImVec4(0.95f, 0.7f, 0.2f, 1), ImVec4(0.4f, 0.85f, 0.5f, 1)};
+        const ImVec4 cols[3] = {pal::accent(), ImVec4(0.95f, 0.7f, 0.2f, 1), ImVec4(0.4f, 0.85f, 0.5f, 1)};
         for (auto& s : ser) {
             std::vector<float> ys(a.hist.size());
             for (size_t i = 0; i < ys.size(); i++) ys[i] = a.hist[i].*(s.second);
@@ -506,7 +507,7 @@ void constellationsTab(App& a) {
     const RxTelemetry& rx = a.rx;
     const float availW = ImGui::GetContentRegionAvail().x, availH = ImGui::GetContentRegionAvail().y;
     // the new interface packs the plots to the left and uses the rest for numbers, when there is room for them (else they are on the Receiver tab)
-    const float glanceW = pal::dev() && availW * 0.36f >= 230 * gUi ? std::min(260.f * gUi, availW * 0.36f) : 0.f;
+    const float glanceW = availW * 0.36f >= 230 * gUi ? std::min(260.f * gUi, availW * 0.36f) : 0.f;
     const bool glance = glanceW > 0;
     const float roomH = availH - ImGui::GetTextLineHeightWithSpacing() - ImGui::GetFrameHeightWithSpacing();   // a caption above, the view buttons below
     // the plots share the width equally; on a small window the less useful ones go first (raw OFDM cells, then the TPS / P1 carriers, then the pilots)
@@ -683,7 +684,7 @@ void impulseTab(App& a) {
         double gx[2] = {0, rx.guard * usPerSample}, gy[2] = {5, 5};
         plt::Spec gs; gs.FillColor = ImVec4(0.15f, 0.55f, 0.20f, 0.18f); gs.LineColor = ImVec4(0, 0, 0, 0);
         plt::PlotShaded("gi", gx, gy, 2, -80.0, gs);
-        plt::Spec sp; sp.LineColor = pal::dev() ? pal::accent() : ImVec4(0.45f, 0.75f, 1, 1);
+        plt::Spec sp; sp.LineColor = pal::accent();
         plt::PlotLine("pdp", xs.data(), rx.irDb.data(), (int)xs.size(), sp);
         plt::EndPlot();
     }
@@ -764,7 +765,7 @@ void fecTab(App& a) {
     };
     if (!rx.plpValid) {
         { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("waiting for L1-post (PLP configuration)..."); ImGui::PopTextWrapPos(); }
-        if (rx.plpSkipped) { ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(0.95f, 0.7f, 0.2f, 1), "%d frame(s) skipped: PLP uses inter-frame time interleaving or lies outside the received cells", rx.plpSkipped); ImGui::PopTextWrapPos(); }
+        if (rx.plpSkipped) { ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(0.95f, 0.7f, 0.2f, 1), "%d frame(s) skipped: PLP lies outside the received cells or its L1 fields are inconsistent", rx.plpSkipped); ImGui::PopTextWrapPos(); }
         ImGui::PopFont();
         return;
     }
@@ -844,7 +845,6 @@ static std::string fmtUtc(int64_t t) {
     return b;
 }
 
-void carouselView(App& a);   // carousel_view.cpp: carousels, files, preview, MHEG-5 scene drawing
 static void tsTablesView(App& a, int view) {
     const TsSnapshot& ts = a.ts;
     const SiSnapshot* si = ts.si.get();
@@ -920,17 +920,11 @@ static void tsTablesView(App& a, int view) {
         for (const auto& sv : ts.services) if (sv.scrambled) scr++;
         ImGui::Text("%d of %zu services arrive scrambled", scr, ts.services.size());
     } else if (view == 6) {   // carousels
-        carouselView(a);
+        carouselView(a, nullptr);
     } else if (view == 7) {   // application signalling and other payloads
         if (!ts.data) none("no private data PIDs found");
         else {
-            for (const auto& t : ts.data->ait) {
-                ImGui::TextColored(pal::accent(), "AIT on PID 0x%04X: %s (type 0x%04X), version %d", t.pid, t.typeName.c_str(), t.appType, t.version);
-                for (const auto& ap : t.apps) {
-                    ImGui::Text("  %s  org 0x%X app 0x%X  %s", ap.name.empty() ? "(no name)" : ap.name.c_str(), ap.orgId, ap.appId, ap.controlName.c_str());
-                    for (const auto& tr : ap.transports) ImGui::TextDisabled("      %s%s%s", tr.c_str(), ap.initialPath.empty() ? "" : "  start ", ap.initialPath.c_str());
-                }
-            }
+            for (const auto& t : ts.data->ait) aitTableView(ts, t);
             for (const auto& c : ts.data->scte) ImGui::Text("SCTE-35 PID 0x%04X: %s x%llu%s%s", c.pid, c.commandName.c_str(), (unsigned long long)c.count, c.outOfNetwork ? ", out of network" : "", c.durationSec > 0 ? (", break " + std::to_string((int)c.durationSec) + " s").c_str() : "");
             ImGui::Spacing();
             ImGui::TextColored(pal::accent(), "private PIDs");
@@ -984,6 +978,11 @@ void logPanel(App& a) {
         std::string all;
         for (auto& l : lines) all += l + "\n";
         ImGui::SetClipboardText(all.c_str());
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton(tr("Save log..."))) {   // the lines shown below, as a text file to send with a bug report
+        const std::string path = saveFileDialog("onair-log.txt");
+        if (!path.empty()) if (FILE* f = dect2::saveFopen(path.c_str(), "wb")) { for (const auto& l : lines) { fputs(l.c_str(), f); fputc('\n', f); } fclose(f); }
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Clear")) a.engine.clearLog();

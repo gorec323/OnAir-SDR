@@ -38,7 +38,7 @@ std::vector<uint16_t> fy4TestPicture(int ch) {
 }
 
 const char* fy4TestText() {
-    return "OnAir FY-4 test signal\r\nThis is a synthetic FengYun-4 LRIT message made by OnAir; nothing is transmitted.\r\n";
+    return "OnAir SDR FY-4 test signal\r\nThis is a synthetic FengYun-4 LRIT message made by OnAir SDR; nothing is transmitted.\r\n";
 }
 
 fygeo::Fy4Headers fy4TestImageHeaders(int round, int ch, int seg, const char* sat) {
@@ -223,7 +223,8 @@ struct SvissrGenerator::Impl {
         for (auto& v : ir) v.resize(fygeo::kSvissrIrWidth);
         vis.resize((size_t)4 * fygeo::kSvissrVisWidth);
         const int ln = line;
-        svissrTestLine(ln, ir[0].data(), ir[1].data(), ir[2].data(), ir[3].data(), vis.data());
+        if (c.picture) c.picture(ln, ir[0].data(), ir[1].data(), ir[2].data(), ir[3].data(), vis.data());
+        else svissrTestLine(ln, ir[0].data(), ir[1].data(), ir[2].data(), ir[3].data(), vis.data());
         fygeo::svissrPack(f, ln, ir[0].data(), ir[1].data(), ir[2].data(), ir[3].data(), vis.data());
         fygeo::svissrScramble(f);
         if (++line >= c.firstLine + std::max(1, c.lines)) line = c.firstLine;

@@ -16,6 +16,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "dect2/common/version.h"
 #if defined(__linux__)
 #include <sys/auxv.h>
 #endif
@@ -32,9 +33,6 @@
 #include <windows.h>
 #endif
 
-#ifndef ONAIR_VERSION
-#define ONAIR_VERSION "?"
-#endif
 
 namespace {
 
@@ -184,7 +182,7 @@ std::string memoryLine() {
 #if defined(__linux__)
     return "  Memory: " + procField("/proc/meminfo", "MemTotal") + " total, " + procField("/proc/meminfo", "MemAvailable") + " available, swap " +
            procField("/proc/meminfo", "SwapTotal") + " (" + procField("/proc/meminfo", "SwapFree") + " free)\n" +
-           "  OnAir process: " + procField("/proc/self/status", "VmRSS") + " resident, " + procField("/proc/self/status", "Threads") + " threads\n";
+           "  OnAir SDR process: " + procField("/proc/self/status", "VmRSS") + " resident, " + procField("/proc/self/status", "Threads") + " threads\n";
 #elif defined(_WIN32)
     MEMORYSTATUSEX m{};
     m.dwLength = sizeof m;
@@ -269,14 +267,14 @@ std::string osDetails() {
 std::string systemInfoSummary() {
     std::string os, cpu, gpu;
     systemInfoText(os, cpu, gpu);
-    return std::string("OnAir ") + ONAIR_VERSION + " on " + os + ", " + cpu + ", " + gpu + ", SIMD: " + simdLine();
+    return std::string("OnAir SDR ") + ONAIR_VERSION + " on " + os + ", " + cpu + ", " + gpu + ", SIMD: " + simdLine();
 }
 
 std::string systemInfoReport(App& a) {
     (void)a;
     std::string os, cpu, gpu;
     systemInfoText(os, cpu, gpu);
-    std::string s = "OnAir system information\n\n";
+    std::string s = "OnAir SDR system information\n\n";
 
     s += "OnAir\n";
     s += std::string("  Version: ") + ONAIR_VERSION + "\n";

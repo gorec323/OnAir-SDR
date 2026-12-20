@@ -2,7 +2,7 @@
 
 **View > Controls (keys and mouse) ...** (also in the command palette, Ctrl+K) lists what the keys, the extra mouse buttons and the mouse
 wheel do on the spectrum and the waterfall, and lets you change every one of them. Nothing here has to be touched: the defaults are what
-OnAir has always done, and a fresh install behaves as before.
+OnAir SDR has always done, and a fresh install behaves as before.
 
 ## What the wheel does by default
 
@@ -53,7 +53,7 @@ A key is ignored while you type in a text field. Modifiers must match exactly: C
 
 ## Where it is saved
 
-In the preferences (`ctlKeys`, `ctlWhSpec`, `ctlWhWf`, `ctlStep`, `ctlNotch`), shared by all receivers, and included in Tools > Backup. Only
+In the preferences (`ctlKeys`, `ctlWhSpec`, `ctlWhWf`, `ctlStep`, `ctlNotch`), shared by all receivers, and included in Decode > Data and backup > Backup and restore. Only
 what differs from the defaults is written. The web client (OnAir Web) has its own input handling and is not affected.
 
 ## For developers

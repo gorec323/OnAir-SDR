@@ -1,7 +1,7 @@
 # CPU per second of signal for every mode (4.1, docs/CPU-4.1.md): test_qa_sweep --cpu in shards on Linux x86-64 and macOS arm64.
 # Each mode's test signal at its default sample rate, then noise alone, through the Engine; CPU s per s of signal for all threads and for
 # the busiest thread. With `compare`, the same measuring program is also built over that ref's sources and run after it on the same runner.
-#   gh workflow run cpu.yml -R adswill/OnAir --ref <branch> [-f modes=atsc3,t2] [-f compare=integ-41] [-f os=linux] [-f shards=6]
+#   gh workflow run cpu.yml -R adswill/OnAir-SDR --ref <branch> [-f modes=atsc3,t2] [-f compare=integ-41] [-f os=linux] [-f shards=6]
 # Until this file is on the default branch (workflow_dispatch needs it there), a branch asks for a run by pushing a change to
 # tools/perf/cpu-request.env (the same names in capitals: MODES=, COMPARE=, OS=, SHARDS=, SECONDS=, PERF=).
 name: CPU
@@ -70,6 +70,8 @@ jobs:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_MAXSIZE: 1G
+      CCACHE_COMPILERCHECK: content
+      CCACHE_PCH_EXTSUM: "1"   # precompiled headers whose objects the cache can share (Linux; tools/ci_pch_sum.py)
       CCACHE_COMPRESS: "true"
       CCACHE_SLOPPINESS: "time_macros,pch_defines,include_file_mtime,include_file_ctime"
     steps:
@@ -93,7 +95,8 @@ jobs:
       - name: Build
         run: |
           LD=""; [ "$RUNNER_OS" = Linux ] && LD="-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld"
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_APP=ON -DCMAKE_C_FLAGS=-g0 -DCMAKE_CXX_FLAGS=-g0 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache $LD
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_APP=ON -DDECT2_BUILD_TESTS=ON -DCMAKE_C_FLAGS=-g0 -DCMAKE_CXX_FLAGS=-g0 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache $LD
+          python3 tools/ci_pch_sum.py --build-dir build --targets all
           cmake --build build -j 4 --target test_qa_sweep
       - name: Build the comparison ref (its sources, this branch's measuring program)
         if: needs.plan.outputs.compare != ''
@@ -103,7 +106,7 @@ jobs:
           git worktree add "$RUNNER_TEMP/cmp" FETCH_HEAD
           cp tests/qa/test_qa_sweep.cpp "$RUNNER_TEMP/cmp/tests/qa/test_qa_sweep.cpp"
           LD=""; [ "$RUNNER_OS" = Linux ] && LD="-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld"
-          cmake -S "$RUNNER_TEMP/cmp" -B build-cmp -G Ninja -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_APP=ON -DCMAKE_C_FLAGS=-g0 -DCMAKE_CXX_FLAGS=-g0 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache $LD
+          cmake -S "$RUNNER_TEMP/cmp" -B build-cmp -G Ninja -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_APP=ON -DDECT2_BUILD_TESTS=ON -DCMAKE_C_FLAGS=-g0 -DCMAKE_CXX_FLAGS=-g0 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache $LD
           cmake --build build-cmp -j 4 --target test_qa_sweep
       - name: Save ccache
         uses: actions/cache/save@v6

@@ -140,13 +140,13 @@ const char* soapyRemoteModuleHelpFor(int platform) {
 #endif
     }
     if (platform == 0)
-        return "The SoapyRemote module is missing from this installation of OnAir, so it cannot reach a remote radio. Reinstall OnAir, and please report it if it happens again. "
+        return "The SoapyRemote module is missing from this installation of OnAir SDR, so it cannot reach a remote radio. Reinstall OnAir SDR, and please report it if it happens again. "
                "The radio's computer must run SoapySDRServer --bind.";
     if (platform == 1)
-        return "The SoapyRemote module is missing from this installation of OnAir, so it cannot reach a remote radio. Reinstall OnAir (or run brew install soapyremote), and please report it if it happens again. "
+        return "The SoapyRemote module is missing from this installation of OnAir SDR, so it cannot reach a remote radio. Reinstall OnAir SDR (or run brew install soapyremote), and please report it if it happens again. "
                "The radio's computer must run SoapySDRServer --bind.";
     return "SoapySDR here has no SoapyRemote client module, so it cannot reach a remote radio. Install it (Debian/Ubuntu: sudo apt install soapysdr-module-remote; "
-           "other systems: github.com/pothosware/SoapyRemote), then restart OnAir. The radio's computer must run SoapySDRServer --bind.";
+           "other systems: github.com/pothosware/SoapyRemote), then restart OnAir SDR. The radio's computer must run SoapySDRServer --bind.";
 }
 
 const char* soapyRemoteModuleHelp() { return soapyRemoteModuleHelpFor(-1); }
@@ -222,7 +222,7 @@ std::string soapyRemoteFailureHelp(const std::string& args) {
         if (it != gOffered.end()) all = it->second.all;
     }
     if (!soapyRemoteModuleAvailable()) return soapyRemoteModuleHelp();
-    std::string s = "The SoapyRemote server " + key + " did not give OnAir a radio. ";
+    std::string s = "The SoapyRemote server " + key + " did not give OnAir SDR a radio. ";
     if (all.empty()) return s + "It lists no radios: check that SoapySDRServer runs there and that the radio's SoapySDR module (for example mirisdr or sdrplay) is installed on that computer, then pick the radio, or type its driver in the Remote driver box.";
     std::string pick;
     for (const auto& d : all) if (lower(d.driver) != "audio") { pick = d.driver; break; }
@@ -282,10 +282,32 @@ std::vector<DeviceInfo> onAirTxDevices() {
     std::vector<DeviceInfo> out;
     for (const bool udp : {true, false}) {
         DeviceInfo d = native::iqStreamDevice("127.0.0.1", 7355, udp, "");   // 7355 = kTxNetPort (tx_iqstream.h)
-        d.name = udp ? "OnAir TX (UDP)" : "OnAir TX (TCP)";
+        d.name = udp ? "OnAir SDR TX (UDP)" : "OnAir SDR TX (TCP)";
         out.push_back(d);
     }
     return out;
+}
+
+bool parseShareLink(const std::string& text, NetRadio& r) {
+    static const std::string pre = "rtltcp://";
+    const std::string t = trimWs(text);
+    if (t.compare(0, pre.size(), pre) != 0) return false;
+    const size_t hash = t.find('#');
+    const std::string hp = t.substr(pre.size(), hash == std::string::npos ? std::string::npos : hash - pre.size());
+    const size_t colon = hp.rfind(':');
+    if (hp.empty() || colon == std::string::npos || colon == 0 || colon + 1 >= hp.size()) return false;
+    const std::string ps = hp.substr(colon + 1);
+    if (ps.size() > 5 || ps.find_first_not_of("0123456789") != std::string::npos) return false;
+    const int port = atoi(ps.c_str());
+    if (port < 1 || port > 65535) return false;
+    r.type = NetRadio::RtlTcp;
+    r.host = hp.substr(0, colon);
+    r.port = port;
+    r.remote = hash == std::string::npos ? std::string() : t.substr(hash + 1);
+    return true;
+}
+std::string makeShareLink(const std::string& host, int port, const std::string& token) {
+    return "rtltcp://" + host + ":" + std::to_string(port) + (token.empty() ? "" : "#" + token);
 }
 
 std::vector<DeviceInfo> netRadioDevices(const std::vector<NetRadio>& v) {
@@ -294,7 +316,7 @@ std::vector<DeviceInfo> netRadioDevices(const std::vector<NetRadio>& v) {
         if (cleanHost(r.host).empty()) continue;
         switch (r.type) {
         case NetRadio::Pluto: out.push_back(native::plutoDevice(plutoUri(r))); break;
-        case NetRadio::RtlTcp: out.push_back(native::rtlTcpDevice(cleanHost(r.host), netRadioPort(r))); break;
+        case NetRadio::RtlTcp: out.push_back(native::rtlTcpDevice(cleanHost(r.host), netRadioPort(r), r.remote)); break;
         case NetRadio::IqStream: out.push_back(native::iqStreamDevice(cleanHost(r.host), netRadioPort(r), false, r.remote)); break;
         case NetRadio::IqStreamUdp: out.push_back(native::iqStreamDevice(cleanHost(r.host), netRadioPort(r), true, r.remote)); break;
         case NetRadio::SpyServer: out.push_back(native::spyServerDevice(cleanHost(r.host), netRadioPort(r))); break;
@@ -360,7 +382,7 @@ static bool portAnswersHttp(const std::string& host, int port, int timeoutMs) {
 
 static std::string httpNotRtlTcpHelp(const std::string& host, int port) {
     const std::string hp = hostPort(host, port);
-    return hp + " is the OnAir server's web page and remote-control port, not the rtl_tcp share. Start the server with --share-rtltcp "
+    return hp + " is the OnAir SDR server's web page and remote-control port, not the rtl_tcp share. Start the server with --share-rtltcp "
            "and use the share port it prints (1234 unless you changed it), or open " + hp + " in a browser: http://" + hp + "/?token=<your token>";
 }
 
@@ -368,7 +390,7 @@ bool probeNetRadio(const NetRadio& r, int timeoutMs, std::string& err) {
     if (r.type == NetRadio::SoapyArgs) {   // nothing to reach by TCP: the driver opens it when started
         if (r.remote.empty()) { err = "type the device string, e.g. type=uhd,addr=10.0.0.55"; return false; }
 #ifndef DECT2_HAVE_SOAPY
-        err = "this build of OnAir has no SoapySDR"; return false;
+        err = "this build of OnAir SDR has no SoapySDR"; return false;
 #else
         return true;
 #endif
@@ -376,7 +398,7 @@ bool probeNetRadio(const NetRadio& r, int timeoutMs, std::string& err) {
     const std::string host = cleanHost(r.host);
     if (host.empty()) { err = "type the radio's address"; return false; }
 #ifndef DECT2_HAVE_SOAPY
-    if (r.type == NetRadio::SoapyRemote) { err = "this build of OnAir has no SoapySDR, which SoapyRemote needs"; return false; }
+    if (r.type == NetRadio::SoapyRemote) { err = "this build of OnAir SDR has no SoapySDR, which SoapyRemote needs"; return false; }
 #endif
     if (r.type == NetRadio::SoapyRemote && !soapyRemoteModuleAvailable()) { err = soapyRemoteModuleHelp(); return false; }
     if (r.type == NetRadio::SpyServer) return native::spyServerProbe(host, netRadioPort(r), timeoutMs, err);   // HELLO, then its DEVICE_INFO
@@ -394,6 +416,7 @@ bool probeNetRadio(const NetRadio& r, int timeoutMs, std::string& err) {
     if (s == kBadSock) return false;
     bool ok = true;
     if (r.type == NetRadio::RtlTcp) {   // an rtl_tcp server greets every client with "RTL0" (or its own magic) and its tuner
+        if (!r.remote.empty() && !native::rtlTcpSendToken(s, r.remote)) { err = "the connection to " + hostPort(host, netRadioPort(r)) + " dropped"; sockClose(s); return false; }   // the token of a shared OnAir radio
         sockRecvTimeout(s, timeoutMs);
         unsigned char hdr[12];
         if (!sockRecvAll(s, hdr, sizeof hdr)) {

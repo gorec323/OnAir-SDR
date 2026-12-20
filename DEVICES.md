@@ -1,6 +1,6 @@
 # Any frequency, on every radio
 
-OnAir does not limit the frequency you can enter, in any mode and on any radio. The numbers in this file (and in the radio list) are
+OnAir SDR does not limit the frequency you can enter, in any mode and on any radio. The numbers in this file (and in the radio list) are
 the range a radio is **specified** for, not a limit OnAir enforces: the frequency is passed to the driver as you typed it. Outside the
 specified range you get a note in plain words ("this radio is specified for X to Y MHz; the driver may not reach this frequency or the
 signal may be weak or absent") and the radio keeps running. What stays an error is only what the hardware or its driver itself refuses
@@ -114,6 +114,20 @@ comes with the G33DDC application (install that first, or copy the DLL next to `
   (onair.log) says.
 - The radio's own DDC2 channels, demodulators and audio are not used: OnAir demodulates.
 
+# WiNRADiO G39DDCe, G69DDCe and G305e
+
+**Not tested on real hardware.** The driver (`core/src/source/source_winradio.cpp`) was written from WiNRADiO's published API documents
+(winradio.com g39ddc, g69ddc and g305 SDK pages) without the radios and without the header files. Windows only: it loads WiNRADiO's own
+`G39DDCAPI.dll`, `G69DDCAPI.dll` or `WRG305API.DLL`, which come with each radio's application (install it, or copy the DLL next to `OnAir.exe`).
+
+- G39DDCe and G69DDCe: the wide DDC1 I/Q stream; the DDC type with the smallest sample rate that is at least the one asked for is used. The gain
+  slider is the input attenuator (G39: 0 to 18 dB in 6 dB steps, G69: 0 to 21 dB in 3 dB steps; the top of the slider is no attenuation). Setting: preamplifier.
+  The G69DDCe is found on USB; network radios are not listed yet.
+- G305e: the radio has no I/Q stream. OnAir reads its IF codec samples and mixes them to baseband at an assumed 48 kHz, so the usable width is narrow.
+  The gain slider is the IF gain (0 to 100). Settings: AGC, preamplifier, attenuator. Radios are found by index.
+- The record layouts of the device lists and the order of the callback structures are read as documented: if a radio does not appear or no samples
+  arrive, that is the first place to look. Please report what the log (onair.log) says.
+
 # Fobos SDR (RigExpert)
 
 Not tested on a radio yet: the driver was written against RigExpert's library source and checked with a stand-in for the library
@@ -212,27 +226,19 @@ OnAir loads `libLimeSuite` at run time (no link dependency; the Windows packages
 - **Gateware / firmware:** the images in the board must match the library. If the radio is listed but will not open or initialise, run
   `LimeUtil --update` (it loads the images that ship with that library); OnAir's error message says so.
 
-# ELAD FDM-DUO (and FDM-S2 / FDM-SW2 family)
+# ELAD FDM-DUO
 
-**CAT control plus its USB sound card; needs a user test. There is no native driver.** ELAD publishes no SDK or IQ protocol document that a program
-can build on (only a closed Windows ExtIO DLL for SDR#, HDSDR and similar, and the vendor's own FDM-SW2 program), and OnAir does not reverse-engineer
-closed software, the USB protocol, or load a Windows-only closed DLL. What the radio does document openly (its user manual) is the CAT command set
-(ASCII commands ending in a semicolon over a USB serial port, 8N1 at 9600, 38400, 57600 or 115200 bit/s, a Kenwood TS-480 subset plus ELAD's own
-commands) and the USB layout: CAT control, IQ data and a USB sound card. OnAir uses those two public parts together:
+**Native receive at 192 kHz (new, untested on hardware by OnAir), plus the CAT and sound-card route below.** Plug the radio in and it is listed as
+**ELAD FDM-DUO**; pick it like any other radio. OnAir talks to its I/Q USB interface directly (`core/src/source/elad_usb.cpp`), using the protocol
+of ELAD's own open-source gr-elad (GPL-3.0-or-later, credited in THIRD_PARTY.md): the open sequence, the tuning word with the unit's own clock
+correction from its EEPROM, and the 32-bit I/Q stream. The sample rate is the radio's stand-alone 192 kHz; the wider rates (up to 6.144 MHz)
+need FPGA images that only ELAD's closed software carries, so they are not offered. Receive only, no transmit, no gain control (the radio's
+receiver has fixed gain; the level follows the unit's calibration). Desktop only: close ELAD's own software first, and on Windows the I/Q
+interface needs the WinUSB driver (Zadig); on Linux install the udev rules. The FDM-S1 / FDM-S2 samplers need a firmware load and are not
+driven.
 
-1. In OnAir add the radio as a **Hamlib rig** (Add rig / Hamlib): the serial port of the DUO and the model **Elad FDM-DUO** (or **Kenwood TS-480**
-   if your Hamlib has no DUO entry). When the port's name says ELAD / FDM-DUO the setup offers that model first. Set **Sound card** to the radio's
-   IQ capture device, mode **I/Q stereo**, at the highest rate the radio offers (up to 192 kHz).
-2. OnAir and the rig now follow each other's frequency (receive only; OnAir never transmits through this entry). Without Hamlib, or for a first try,
-   tune the radio in ELAD's software or with `rigctl` and type the same frequency in OnAir.
-3. A narrow band (up to the sound-card rate) is what this route gives; the radio's full 1 MHz-wide panorama needs its own application, or the vendor
-   publishing its IQ stream format.
-
-On macOS and Linux the sound-card interface is a class-compliant USB audio device; Windows may need ELAD's driver for the IQ interface. Not tried on
-a real FDM-DUO or DUO-R: only the rig-name hint is tested (test rig_control), on simulated port names.
-
-What is missing for a native driver: a published description of the IQ USB endpoint (or a documented TCP/IP IQ server of ELAD's software). If ELAD
-publishes one, a source entry is small to add.
+Earlier route, still useful for a CAT-synchronised front panel: add the radio as a **Hamlib rig** (the DUO's serial port, model **Elad FDM-DUO** or
+**Kenwood TS-480**) and set **Sound card** to its IQ capture device, mode **I/Q stereo**, up to 192 kHz.
 
 # RFNM
 

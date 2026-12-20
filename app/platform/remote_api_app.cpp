@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The remote-control API inside the app (core/src/net/remote_api.cpp is the server): the host that carries the commands out on the main thread, the
-// published telemetry, the preferences and the settings panel (in View > Data feeds). Off by default; RX 1 only.
+// published telemetry, the preferences and the settings panel (in Server > Data feeds). Off by default; RX 1 only.
 #include "../app.h"
 #include "../panels/tx_state.h"
 #include "dect2/ham/ham.h"
@@ -29,6 +29,7 @@
 #include <deque>
 #include <functional>
 #include "dect2/common/diag.h"
+#include "dect2/common/version.h"
 
 using namespace dect2;
 
@@ -59,7 +60,7 @@ std::string txApiWarnings(const DeviceInfo* d, double hz, double gainDb, bool am
         if (d && (gainDb < d->txGainMinDb - 1e-9 || (d->txGainMaxDb > d->txGainMinDb && gainDb > d->txGainMaxDb + 1e-9))) w.push_back("The TX gain is outside the radio's range.");
         if (amp) w.push_back("The amplifier is on: overdriving can damage the radio.");
         w.push_back("Connect an antenna, an attenuator or a dummy load, and a band filter for the band.");
-        w.push_back("While you transmit, and for 10 minutes after, nothing is uploaded to the OnAir map server.");
+        w.push_back("While you transmit, and for 10 minutes after, nothing is uploaded to the OnAir SDR map server.");
     }
     std::string o = "[";
     for (size_t i = 0; i < w.size(); i++) o += (i ? "," : "") + std::string("\"") + jsonEscape(w[i]) + "\"";
@@ -85,8 +86,8 @@ struct Host : RemoteApiHost {
     uint64_t telSeq = 0;
 
     bool run(const std::function<bool(App&, std::string&)>& fn, std::string& err) {
-        if (shutdown) { DIAG_DEBUG(597189, "A remote control request arrived while OnAir is closing, so it was refused."); err = "the application is closing"; return false; }
-        if (steadyNow() - lastTick > 1.5) { DIAG_DEBUG(515742, "A remote control request was refused because the OnAir window has not updated for 1.5 seconds."); err = "the application is not responding (is its window minimised or busy?)"; return false; }
+        if (shutdown) { DIAG_DEBUG(597189, "A remote control request arrived while OnAir SDR is closing, so it was refused."); err = "the application is closing"; return false; }
+        if (steadyNow() - lastTick > 1.5) { DIAG_DEBUG(515742, "A remote control request was refused because the OnAir SDR window has not updated for 1.5 seconds."); err = "the application is not responding (is its window minimised or busy?)"; return false; }
         auto j = std::make_shared<Job>();
         j->fn = fn;
         { std::lock_guard<std::mutex> lk(qMu); if (q.size() > 64) { DIAG_DEBUG(993766, "More than 64 remote control requests are waiting, so a new one was refused."); err = "too many requests waiting"; return false; } q.push_back(j); }
@@ -95,7 +96,7 @@ struct Host : RemoteApiHost {
             if (!j->running) { j->cancelled = true; DIAG_DEBUG(160769, "A remote control request waited 3 seconds without starting, so it was cancelled."); err = "the application is busy, try again"; return false; }
             j->cv.wait(lk, [&] { return j->done; });   // it has started: wait for its result rather than report a failure for something that happens
         }
-        if (!j->done) { DIAG_DEBUG(876362, "A remote control request was dropped because OnAir closed before it finished."); err = "the application is closing"; return false; }
+        if (!j->done) { DIAG_DEBUG(876362, "A remote control request was dropped because OnAir SDR closed before it finished."); err = "the application is closing"; return false; }
         err = j->err;
         return j->ok;
     }
@@ -168,10 +169,10 @@ struct Host : RemoteApiHost {
     }
     bool setVolume(double v, std::string& err) override { return run([v](App& a, std::string&) { a.volume = (float)std::max(0.0, std::min(1.0, v)); return true; }, err); }
     bool setMute(bool on, std::string& err) override { return run([on](App& a, std::string&) { a.muted = on; return true; }, err); }
-    bool setSquelch(bool on, bool au, double db, std::string& err) override {
+    bool setSquelch(bool on, bool au, double db, const std::string& tone, std::string& err) override {
         return run([=](App& a, std::string& e) {
             if (a.family != 55) { e = "the squelch setting is for the General receiver; select that mode first"; return false; }
-            generalApiSquelch(on, au, db);
+            generalApiSquelch(on, au, db, tone);
             return true;
         }, err);
     }
@@ -244,6 +245,7 @@ struct Host : RemoteApiHost {
             auto num = [&](const char* k, double& out) { auto it = body.find(k); if (it == body.end() || it->second.kind != JsonVal::Num) return false; out = it->second.num; return true; };
             auto flag = [&](const char* k, bool& out) { auto it = body.find(k); if (it == body.end() || it->second.kind != JsonVal::Bool) return false; out = it->second.b; return true; };
             if (s.session.running()) { e = "already transmitting: stop it first"; return false; }
+            txui::loadPayloadPrefs(s);   // the saved destination and station texts, also when the Transmit window was never opened
             txui::ensureTxMode(a, s);
             std::string id;
             if (str("mode", id)) {
@@ -337,6 +339,9 @@ struct Host : RemoteApiHost {
             }
             return o + "]";
         });
+    }
+    std::string bandPlanId() override {
+        return query([](App& a) { return bandPlanActiveId(a); });
     }
     std::string modesJson() override {
         std::string o = "[";   // constant: no need to go through the main thread
@@ -684,7 +689,7 @@ void remoteApiSection(App& a) {
     }
     if (s.catCfg.on && !s.catSrv.error().empty()) ImGui::TextColored(pal::badRed(), "%s", s.catSrv.error().c_str());
     else if (s.catCfg.on && s.catSrv.open()) ImGui::TextColored(pal::okGreen(), "%s", tr("CAT port open"));
-    ch2 |= ImGui::Checkbox(tr("Send decoded messages as UDP JSON lines (network only, no file; use View > Integrations > Save messages for files)"), &s.udpCfg.on);
+    ch2 |= ImGui::Checkbox(tr("Send decoded messages as UDP JSON lines (network only, no file; use Server > Data feeds > Integrations > Save messages for files)"), &s.udpCfg.on);
     char hb[32];
     snprintf(hb, sizeof hb, "%s", s.udpCfg.host.c_str());
     ImGui::SetNextItemWidth(130 * gUi);

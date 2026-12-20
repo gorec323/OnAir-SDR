@@ -5,6 +5,7 @@
 // art; Data: the large objects and the other data services; Signal: the receiver's figures), the program list on the right, the status
 // lamps, the analysis row (constellation, MER, P1 frames), the Receiver tab and the options of the test signal. HD Radio sound is HDC, a
 // patented codec that OnAir does not ship: with the user's own patched FAAD2 the program selected on the right is played (hdr_hdc.h).
+#include "dect2/common/incognito.h"
 #include "dect2/hdr/hdr_maps.h"
 #include "dect2/common/png.h"
 #include <map>
@@ -113,10 +114,10 @@ bool isPicture(const HdrLotInfo& l) {
     std::string n = l.name;
     for (auto& c : n) c = (char)tolower((unsigned char)c);
     auto ends = [&](const char* e) { const size_t k = strlen(e); return n.size() >= k && n.compare(n.size() - k, k, e) == 0; };
-    return ends(".png") || ends(".jpg") || ends(".jpeg");
+    return ends(".png") || ends(".jpg") || ends(".jpeg") || ends(".gif");
 }
 
-// The texture of a complete LOT picture: PNG with OnAir's own decoder, anything else (JPEG) through the system's picture decoder
+// The texture of a complete LOT picture: PNG, JPEG and GIF with OnAir's own decoders (format from the first bytes), anything else through the system's picture decoder
 const Pic* picture(App& a, const HdrLotInfo& l) {
     if (!l.complete || !gGfx || !isPicture(l)) return nullptr;
     const auto key = std::make_pair(l.port, l.lot);
@@ -129,14 +130,14 @@ const Pic* picture(App& a, const HdrLotInfo& l) {
     int w = 0, h = 0;
     std::vector<uint32_t> px;
     std::vector<uint8_t> rgba;
-    if (bytes.size() > 8 && bytes[0] == 0x89 && bytes[1] == 'P' && dect2::decodePng(bytes.data(), bytes.size(), w, h, rgba) && w > 0 && h > 0 && w <= 2048 && h <= 2048) {
+    if (dect2::hdr::decodePicture(bytes.data(), bytes.size(), w, h, rgba) && w <= 2048 && h <= 2048) {   // PNG, JPEG and GIF by their first bytes
         px.resize((size_t)w * h);
         memcpy(px.data(), rgba.data(), px.size() * 4);
     } else {
         char name[64];
         snprintf(name, sizeof name, "/hdradio_%04X_%d.%s", l.port, l.lot, bytes[0] == 0xFF ? "jpg" : "img");
         const std::string path = plat::cacheDir() + name;
-        { std::ofstream f(path, std::ios::binary); f.write((const char*)bytes.data(), (std::streamsize)bytes.size()); }
+        { dect2::SaveStream f(path, std::ios::binary); f.write((const char*)bytes.data(), (std::streamsize)bytes.size()); }
         if (!plat::decodeImage(path, w, h, px) || w <= 0 || h <= 0 || w > 2048 || h > 2048) return nullptr;
     }
     if (!p.img || p.w != w || p.h != h) { delete p.img; p.img = gGfx->createImage(w, h, 0xFF000000u); }
@@ -289,7 +290,7 @@ void nowPlaying(App& a, const HdrProgram& p) {
         const float wrapX = side ? ImGui::GetCursorPosX() + W - box - 16 * gUi : 0;
         ImGui::PushTextWrapPos(wrapX);
         ImGui::PushFont(a.ui, 22.f);
-        ImGui::TextColored(pal::dev() ? pal::accent() : ImVec4(0.55f, 0.80f, 1.f, 1), "%s", p.title.empty() ? "-" : p.title.c_str());
+        ImGui::TextColored(pal::accent(), "%s", p.title.empty() ? "-" : p.title.c_str());
         ImGui::PopFont();
         ImGui::PushFont(a.ui, 17.f);
         ImGui::TextUnformatted(p.artist.empty() ? "-" : p.artist.c_str());
@@ -398,7 +399,7 @@ void stationTab(App& a) {
     if (lp) { drawPicture(lp, 56 * gUi, nullptr); ImGui::SameLine(0, 10 * gUi); }
     ImGui::BeginGroup();
     ImGui::PushFont(a.ui, 30.f);
-    ImGui::TextColored(pal::dev() ? pal::accent() : ImVec4(0.55f, 0.80f, 1.f, 1), "%s", t.callSign.empty() ? "----" : t.callSign.c_str());
+    ImGui::TextColored(pal::accent(), "%s", t.callSign.empty() ? "----" : t.callSign.c_str());
     ImGui::PopFont();
     ImGui::PushTextWrapPos(0);
     {   // the long station name, else the universal short name; the other one below it when it differs

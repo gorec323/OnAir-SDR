@@ -285,7 +285,7 @@ static void nativeRobustChecks(const std::string& dir, const char* ext, const st
         CHECK(hints.size() == (root0 ? 3u : 4u), "%zu hints", hints.size());
         bool hack = false, tv = false, miri = false, aor = false;
         for (const auto& s : hints) {
-            if (s.find("HackRF is plugged in but this user may not open it: install OnAir's udev rules") == 0) hack = true;
+            if (s.find("HackRF is plugged in but this user may not open it: install OnAir SDR's udev rules") == 0) hack = true;
             if (s.find("The Linux TV driver dvb_usb_rtl28xxu holds the RTL-SDR: run sudo modprobe -r dvb_usb_rtl28xxu") == 0) tv = true;
             if (s.find("An AOR receiver's I/Q output is plugged in") == 0) aor = true;
             if (s.find("The Linux driver msi2500 holds the SDRplay RSP") == 0) miri = true;
@@ -550,14 +550,14 @@ static void radiosChecks(const char* dir, const char* ext) {
 
     if (use("uhd")) {
         const DeviceInfo d = find("usrp");
-        CHECK(d.minFreqHz == 70e6 && d.maxFreqHz == 6e9, "USRP range %.0f-%.0f", d.minFreqHz, d.maxFreqHz);
+        CHECK(d.minFreqHz == 50e6 && d.maxFreqHz == 6e9, "USRP range %.0f-%.0f", d.minFreqHz, d.maxFreqHz);   // the LO's range (the spectrum analyser steps inside it)
         IqRing ring(1 << 22);
         auto src = makeSource(d);
         TuneSettings t;
         t.centerHz = 10e6; t.sampleRate = 10e6; t.gainDb = 30;
         std::string e;
         const bool u10 = src->start(t, ring, e);
-        CHECK(u10 && st("usrp.freq") == 10e6 && has(e, "specified for 70 to 6000 MHz") && has(e, "weak or absent"), "USRP at 10 MHz is passed on with a note: %s", e.c_str());
+        CHECK(u10 && st("usrp.freq") == 10e6 && has(e, "specified for 50 to 6000 MHz") && has(e, "weak or absent"), "USRP at 10 MHz is passed on with a note: %s", e.c_str());
         if (u10) src->stop();
         src.reset();
         // a B200 lists RX2 (UHD's default, left alone: what OnAir did before) and TX/RX; a B210 the same on RF A (channel 0) and RF B (1)
@@ -587,6 +587,25 @@ static void radiosChecks(const char* dir, const char* ext) {
             }
         }
         set("usrp.b210", 0);
+        // a B210 under UHD 4.0 stayed silent after every overflow (UHD did not start the stream again): the source starts it again itself,
+        // within a fraction of a second, instead of waiting 5 s and opening the radio again
+        {
+            auto s3 = makeSource(find("usrp"));
+            e.clear();
+            t.sampleRate = 10e6;
+            const bool ok = s3->start(t, ring, e);
+            CHECK(ok, "USRP start for the overflow check: %s", e.c_str());
+            if (ok) {
+                std::complex<float> mean;
+                drain(ring, 100, mean);
+                set("usrp.stall", 1);
+                drain(ring, 200, mean);   // what was on its way before the overflow
+                const size_t n = drain(ring, 1500, mean);
+                CHECK(st("usrp.stall") == 0 && st("usrp.restarts") >= 1 && n > 100000, "USRP silent after an overflow: stall state %.0f, restarts %.0f, %zu samples in 1.5 s", st("usrp.stall"), st("usrp.restarts"), n);
+                s3->stop();
+            }
+            set("usrp.stall", 0);
+        }
         // #215: listing does not broadcast for network USRPs unless "Search the network for radios" is on (off by default)
         {
             std::string le;
@@ -711,6 +730,13 @@ static void radioSettingsChecks(const char* dir, const char* ext) {
             CHECK(src->retune(t, e) && st("rtl.agc") == 1, "RTL AGC on: %.0f", st("rtl.agc"));
             t.radio.erase("rtlagc");
             CHECK(src->retune(t, e) && st("rtl.agc") == 0, "RTL AGC off again: %.0f", st("rtl.agc"));
+            // #233: the R82xx's LNA / mixer / VGA by hand; untouched while all three are -1
+            CHECK(hasSetting(d, "gain.lna") && hasSetting(d, "gain.mixer") && hasSetting(d, "gain.vga") && st("rtl.extCalls") == kNone, "RTL stages listed, no call by default (%.0f)", st("rtl.extCalls"));
+            t.radio["gain.lna"] = "12"; t.radio["gain.vga"] = "3";
+            CHECK(src->retune(t, e) && st("rtl.extLna") == 12 && st("rtl.extMixer") == 8 && st("rtl.extVga") == 3, "RTL stages by hand: %.0f/%.0f/%.0f", st("rtl.extLna"), st("rtl.extMixer"), st("rtl.extVga"));
+            t.radio["gain.lna"] = "40";
+            CHECK(src->retune(t, e) && st("rtl.extLna") == 15, "RTL stage above 15 held at 15, not rejected: %.0f", st("rtl.extLna"));
+            t.radio.erase("gain.lna"); t.radio.erase("gain.vga");
             src->stop();
         }
         src.reset();
@@ -1170,6 +1196,35 @@ static void biasTeeChecks(const char* dir, const char* ext) {
         CHECK(again && again->start(t, ring, e), "%s: second start failed: %s", r.board, e.c_str());
         CHECK(st(r.key) == 0, "%s: antenna power %.0f after a start with it off", r.board, st(r.key));
         if (again) again->stop();
+    }
+    {   // #794: GPIO0 of a generic dongle can be wired to something else (input switch): at open it is left alone unless the bias-tee is on
+        void* h = dlopen((std::string(dir) + "/librtlsdr" + ext).c_str(), RTLD_NOW | RTLD_NOLOAD);
+        fakeState = h ? (double (*)(const char*))dlsym(h, "fake_state") : nullptr;
+        auto fset = h ? (void (*)(const char*, double))dlsym(h, "fake_set") : nullptr;
+        CHECK(fakeState && fset, "rtlsdr: the fake library is not loaded for the bias-tee open policy");
+        if (fakeState && fset) {
+            struct Case { const char* name; const char* flag; bool on; int calls; };
+            const Case cases[] = {{"generic, off", nullptr, false, 0}, {"generic, on", nullptr, true, 1}, {"Blog V4, off", "rtl.v4", false, 1}, {"Blog V4, on", "rtl.v4", true, 1},
+                                  {"Blog V3, off", "rtl.v3", false, 1}};
+            for (const auto& c : cases) {
+                if (c.flag) fset(c.flag, 1);
+                const DeviceInfo d = find("rtlsdr");
+                fset("rtl.biasCalls", 0);
+                fset("rtl.bias", -1);
+                auto src = makeSource(d);
+                IqRing ring(1 << 22);
+                TuneSettings t;
+                t.centerHz = 522e6; t.sampleRate = 2.5e6; t.gainDb = 30; t.bandwidthMhz = 0.2;
+                t.biasTee = c.on;
+                std::string e;
+                const bool ok = src && src->start(t, ring, e);
+                CHECK(ok, "rtlsdr %s: start failed: %s", c.name, e.c_str());
+                CHECK((int)st("rtl.biasCalls") == c.calls, "rtlsdr %s: %d bias-tee calls at open, expected %d", c.name, (int)st("rtl.biasCalls"), c.calls);
+                if (ok && c.on) CHECK(st("rtl.bias") == 1, "rtlsdr %s: antenna power %.0f", c.name, st("rtl.bias"));
+                if (src) src->stop();
+                if (c.flag) fset(c.flag, 0);
+            }
+        }
     }
     for (const char* b : {"lime", "pluto", "usrp", "airspyhf", "fobos"}) CHECK(!find(b).hasBiasTee, "%s: hasBiasTee is true (no antenna power on this radio)", b);
 }

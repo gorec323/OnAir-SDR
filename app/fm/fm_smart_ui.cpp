@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // FM: the census of the whole capture, following the station to its alternative frequencies, and the DX log. docs/SMART-fmam-3.7.md
+#include "dect2/common/incognito.h"
 #include "app.h"
 #include "../ui/typography.h"
 #include "dect2/fm/fm_af.h"
@@ -30,7 +31,7 @@ void dxLoad() {
     std::ifstream f(dxPath());
     if (f) { std::stringstream b; b << f.rdbuf(); gDx.load(b.str()); }
 }
-void dxSave() { std::ofstream f(dxPath()); if (f) f << gDx.serialize(); }
+void dxSave() { dect2::SaveStream f(dxPath()); if (f) f << gDx.serialize(); }
 bool levelOf(App& a, double mhz, float& db) {
     if (a.spec.dbfs.empty()) return false;
     const double fs = a.engine.sampleRate(), off = mhz * 1e6 - a.engine.captureCentreHz();
@@ -142,12 +143,12 @@ void fmCensusPanel(App& a) {
         for (const auto& c : gPiWatch.coChannel()) {
             std::string txt;
             for (const auto& q : c.pis) { char b[64]; snprintf(b, sizeof b, "%s%04X (%.0f%%, %.0f dB)", txt.empty() ? "" : " / ", q.pi, q.share * 100, q.snrDb); txt += b; }
-            ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(1.f, 0.75f, 0.2f, 1.f), "%.1f MHz: co-channel interference, two stations alternate: %s", c.mhz, txt.c_str()); ImGui::PopTextWrapPos();
+            ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(1.f, 0.75f, 0.2f, 1.f), tr("%.1f MHz: co-channel interference, two stations alternate: %s"), c.mhz, txt.c_str()); ImGui::PopTextWrapPos();
         }
         std::vector<dect2::fmdx::ListedStation> ls;
         for (const auto& r : rows) ls.push_back({r.mhz, r.levelDb});
         for (const auto& k : dect2::fmdx::adjacentRisk(ls)) {
-            ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%.1f MHz sits %.0f kHz from a station %.0f dB stronger: expect splatter and poor RDS.", rows[(size_t)k.index].mhz, std::fabs(k.neighbourKhz), k.overDb); ImGui::PopTextWrapPos();
+            ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("%.1f MHz sits %.0f kHz from a station %.0f dB stronger: expect splatter and poor RDS."), rows[(size_t)k.index].mhz, std::fabs(k.neighbourKhz), k.overDb); ImGui::PopTextWrapPos();
         }
     }
     // Antenna direction helper: turn the antenna, record the level at each heading, read the best lobe.
@@ -159,8 +160,8 @@ void fmCensusPanel(App& a) {
         ImGui::SameLine();
         if (ImGui::SmallButton(tr("Clear"))) gHeadings.clear();
         const auto bh = dect2::fmdx::bestHeading(gHeadings);
-        if (bh.ok) ImGui::Text("Best heading %.0f deg, %.1f dB over the average, lobe about %.0f deg wide.", bh.deg, bh.gainDb, bh.widthDeg);
-        else if (!gHeadings.empty()) ImGui::TextDisabled("%zu readings; need 4 headings that go around the compass.", gHeadings.size());
+        if (bh.ok) ImGui::Text(tr("Best heading %.0f deg, %.1f dB over the average, lobe about %.0f deg wide."), bh.deg, bh.gainDb, bh.widthDeg);
+        else if (!gHeadings.empty()) ImGui::TextDisabled(tr("%zu readings; need 4 headings that go around the compass."), gHeadings.size());
     }
     // the DX log, under the census
     if (!gDx.alerts().empty()) {
@@ -170,7 +171,7 @@ void fmCensusPanel(App& a) {
                 char t[32]; std::time_t tt = (std::time_t)it->at; std::strftime(t, sizeof t, "%H:%M", std::localtime(&tt));
                 ImGui::Text("%s  %.1f MHz  %04X  %s  %s%s", t, it->mhz, it->pi, it->ps.c_str(), (it->certain ? it->country : it->likely).c_str(), it->certain ? "" : "?");
             }
-            if (ImGui::SmallButton(tr("Save DX log (CSV)"))) { std::ofstream f(plat::dataDir() + "/fm_dx_log.csv"); if (f) { f << gDx.toCsv(); a.engine.log("FM DX log written to " + plat::dataDir() + "/fm_dx_log.csv"); } }
+            if (ImGui::SmallButton(tr("Save DX log (CSV)"))) { dect2::SaveStream f(plat::dataDir() + "/fm_dx_log.csv"); if (f) { f << gDx.toCsv(); a.engine.log("FM DX log written to " + plat::dataDir() + "/fm_dx_log.csv"); } }
         }
     }
 }

@@ -24,6 +24,9 @@ std::unique_ptr<IqSource> makePerseus(const DeviceInfo& d);
 // ---- g33ddc
 void listG33ddc(std::vector<DeviceInfo>& out);
 std::unique_ptr<IqSource> makeG33ddc(const DeviceInfo& d);
+// ---- winradio (G39DDCe, G69DDCe, G305e)
+void listWinradio(std::vector<DeviceInfo>& out);
+std::unique_ptr<IqSource> makeWinradio(const DeviceInfo& d);
 // ---- rx888
 void listRx888(std::vector<DeviceInfo>& out);
 std::unique_ptr<IqSource> makeRx888(const DeviceInfo& d);
@@ -33,6 +36,9 @@ std::unique_ptr<IqSource> makeIcom(const DeviceInfo& d);
 // ---- mirics (SDRplay RSP1 / MSi2500 + MSi001: OnAir's own libusb driver, mirics_usb.cpp)
 void listMirics(std::vector<DeviceInfo>& out);
 std::unique_ptr<IqSource> makeMirics(const DeviceInfo& d);
+// ---- elad (FDM-DUO over its own USB interface, elad_usb.cpp)
+void listElad(std::vector<DeviceInfo>& out);
+std::unique_ptr<IqSource> makeElad(const DeviceInfo& d);
 // ---- spectran (Aaronia SPECTRAN V6 / V6 ECO through the RTSA API, source_spectran.cpp)
 void listSpectran(std::vector<DeviceInfo>& out);
 std::unique_ptr<IqSource> makeSpectran(const DeviceInfo& d);
@@ -70,6 +76,7 @@ std::vector<DeviceInfo> listNativeDevices(std::string& err) {
         native::listFobos(out);      // ---- fobos
         native::listPerseus(out);    // ---- perseus
         native::listG33ddc(out);     // ---- g33ddc
+        native::listWinradio(out);   // ---- winradio
         native::listRx888(out);      // ---- rx888
         native::listIcom(out);       // ---- icom
         native::listSpectran(out);   // ---- spectran
@@ -77,6 +84,7 @@ std::vector<DeviceInfo> listNativeDevices(std::string& err) {
         native::listHarogic(out);    // ---- harogic
         native::listSignalHound(out);   // ---- signalhound
         native::listMirics(out);     // ---- mirics
+        native::listElad(out);       // ---- elad
 #ifdef DECT2_HAVE_RFNM
         native::listRfnm(out);       // ---- rfnm
 #endif
@@ -138,6 +146,7 @@ std::unique_ptr<IqSource> makeNativeSource(const DeviceInfo& d) {
     if (d.board == "tci") return native::makeTci(d);
     if (d.board == "nrspst") return native::makeNrspSt(d);
     if (d.board == "kiwisdr") return native::makeKiwiSdr(d);
+    if (d.board == "simtx") return native::makeSimTx(d);
     if (d.board == "openwebrx") return native::makeOpenWebRx(d);
     if (d.board == "hermeslite2") return native::makeHermesLite2(d);
     if (d.board == "redpitaya") return native::makeRedPitaya(d);
@@ -145,6 +154,7 @@ std::unique_ptr<IqSource> makeNativeSource(const DeviceInfo& d) {
     if (d.board == "fobos") return native::makeFobos(d);         // ---- fobos
     if (d.board == "perseus") return native::makePerseus(d);     // ---- perseus
     if (d.board == "g33ddc") return native::makeG33ddc(d);       // ---- g33ddc
+    if (d.board == "g39ddc" || d.board == "g69ddc" || d.board == "g305") return native::makeWinradio(d);   // ---- winradio
     if (d.board == "rx888") return native::makeRx888(d);         // ---- rx888
     if (d.board == "icr8600") return native::makeIcom(d);        // ---- icom
     if (d.board == "spectran") return native::makeSpectran(d);   // ---- spectran
@@ -152,6 +162,7 @@ std::unique_ptr<IqSource> makeNativeSource(const DeviceInfo& d) {
     if (d.board == "harogic") return native::makeHarogic(d);     // ---- harogic
     if (d.board == "signalhound") return native::makeSignalHound(d);   // ---- signalhound
     if (d.board == "mirics") return native::makeMirics(d);       // ---- mirics
+    if (d.board == "elad") return native::makeElad(d);           // ---- elad
 #ifdef DECT2_HAVE_RFNM
     if (d.board == "rfnm") return native::makeRfnm(d);           // ---- rfnm
 #endif

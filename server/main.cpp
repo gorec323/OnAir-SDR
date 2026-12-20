@@ -4,6 +4,7 @@
 // onair-server: OnAir without a window. The radio is attached to this computer (a Raspberry Pi, a Linux box, a Windows PC with no screen); it is
 // controlled from a web browser (the page this program serves) or by any program that speaks the remote-control API (docs/headless-server.md).
 // No cloud and no relay: the browser connects straight to this program. Access from other computers needs a token; TLS is optional.
+#include "ext/ext_server.h"
 #include "dect2/codec/codec_registry.h"
 #include "dect2/codec/speech_codec.h"
 #include "dect2/common/platform.h"
@@ -95,13 +96,13 @@ static std::vector<std::string> codecIdsFromArg(const std::string& arg, std::str
 }
 
 static void usage() {
-    printf("onair-server %s: OnAir with no window, controlled from a web browser or the remote-control API\n\n"
+    printf("onair-server %s: OnAir SDR with no window, controlled from a web browser or the remote-control API\n\n"
            "  onair-server [--config FILE] [options]\n\n"
            "  --config FILE      settings file (default %s)\n"
            "  --port N           web / API port (default 8765)\n"
            "  --app-password PW  set the password of the browser app (OnAir Web 3.9; stored hashed), then continue\n"
            "  --accept-codec-notice ID[,ID...]|all   accept the speech codec notice (printed) for these codec plug-ins, e.g. tetra,ysf; stored as\n"
-           "                     codec_notice_<id>=1, then continue (docs/CODECS.md; OnAir includes no codec)\n"
+           "                     codec_notice_<id>=1, then continue (docs/CODECS.md; OnAir SDR includes no codec)\n"
            "  --lan              accept other computers (needs a token; made and printed when there is none)\n"
            "  --token TEXT       use this access token (16 characters or more) for this run\n"
            "  --new-token        make a new token, save it in the settings file and print it\n"
@@ -113,7 +114,7 @@ static void usage() {
            "  --mode ID          receiver mode, e.g. fm, dab, t2, adsb, dvbs (see /api/v1/modes)\n"
            "  --freq MHZ         tuning frequency\n"
            "  --autostart        start the receiver at once and keep it running (comes back when the radio is replugged)\n"
-           "  --share-rtltcp [PORT]   also share the raw samples as an rtl_tcp server (default port 1234) for SDR++, SDR# or another OnAir; no access control: trusted networks only\n"
+           "  --share-rtltcp [PORT]   also share the raw samples as an rtl_tcp server (default port 1234) for SDR++, SDR# or another OnAir SDR; no access control: trusted networks only\n"
            "  --web              OnAir Web: many listeners, each with an own receiver in this radio's capture (docs/ONAIR-WEB.md)\n"
            "  --web-port N       OnAir Web port (default 8073)\n"
            "  --web-lan          OnAir Web on every interface (without TLS only private addresses are let in)\n"
@@ -160,6 +161,10 @@ int main(int argc, char** argv) {
     dect2::crash::install("crash-server");
     if (!dect2::cpuSupportsBuild()) { fprintf(stderr, "this build needs a processor with AVX2 and FMA\n"); return 1; }
     std::string path = defaultConfigPath();
+    {   // an extension module's own subcommands
+        const int rc = serverext::command(argc, argv, std::filesystem::path(path).parent_path().string(), ONAIR_SERVER_VERSION);
+        if (rc >= 0) return rc;
+    }
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--help" || a == "-h") { usage(); return 0; }
@@ -362,7 +367,7 @@ int main(int argc, char** argv) {
         if (!ss.listening) fprintf(stderr, "onair-server: rtl_tcp share: %s\n", ss.lastError.c_str());
         else {
             printf("onair-server: sharing the samples as rtl_tcp on port %d (%s; no password)\n", sharePort, api.lan ? "whole network" : "this computer only");
-            printf("onair-server: add it in another OnAir (or SDR++, SDR#) as an rtl_tcp radio: <this computer>:%d (port %d is the web page, not rtl_tcp)\n", sharePort, live.port);
+            printf("onair-server: add it in another OnAir SDR (or SDR++, SDR#) as an rtl_tcp radio: <this computer>:%d (port %d is the web page, not rtl_tcp)\n", sharePort, live.port);
         }
     } else {
         printf("onair-server: to use this radio from another computer as an rtl_tcp radio, start with --share-rtltcp (port %d); port %d is only the web page and remote control\n", sharePort, live.port);
@@ -390,7 +395,12 @@ int main(int argc, char** argv) {
     }
     // OnAir Web 3.9: the whole receiver in a browser at /app (app=0 turns it off). It lives on the web server, so app on means web on.
     std::unique_ptr<onair_app::WebApp> app;
-    if (cfg.flag("app", true)) {
+    const bool limitedByModule = serverext::limitedWanted(std::filesystem::path(path).parent_path().string(), ONAIR_SERVER_VERSION);
+    if (limitedByModule) {
+        if (webCfg.server.limitedPort < 0) webCfg.server.limitedPort = 0;   // any free port
+        webCfg.server.limitedPass = onair_web::newToken(32);               // memory only: never saved, never printed
+    }
+    if (cfg.flag("app", true) || limitedByModule) {
         webCfg.on = true;
         onair_app::AppOptions ao;
         ao.root = cfg.get("app_root");
@@ -449,6 +459,7 @@ int main(int argc, char** argv) {
             hub->stop();
             hub.reset();
         } else {
+            if (limitedByModule) serverext::limitedReady(web->status().limitedPort, webCfg.server.limitedPass);
             const auto st = web->status();
             printf("onair-server: OnAir Web on %s://%s:%d/ (%s access, at most %d listeners)\n", st.tls ? "https" : "http", webCfg.server.bind.c_str(), st.port,
                    onair_web::authModeName(webCfg.server.auth.mode), webCfg.limits.maxUsers);
@@ -488,6 +499,7 @@ int main(int argc, char** argv) {
     signal(SIGPIPE, SIG_IGN);
 #endif
     dect2::crash::startupDone();
+    serverext::start(std::filesystem::path(path).parent_path().string(), ONAIR_SERVER_VERSION);
     while (!gQuit) {
         host.supervise(path);
         if (hub) hub->tick();   // OnAir Web: time limits, idle listeners, CPU and bandwidth budgets
@@ -501,6 +513,7 @@ int main(int argc, char** argv) {
     if (web) web->stop();
     host.setWebHub(nullptr);
     if (hub) hub->stop();
+    serverext::stop();
     if (integrationsOn) { dect2::automation::global().setPublisher(nullptr, 0); dect2::integrations::global().stop(); }
     host.supervise(path);
     host.shutdown();   // the receiver stops; the saved "autostart" keeps what the user last chose, so a restart brings it back

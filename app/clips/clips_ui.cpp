@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Radio clips dialog: choose a range on the history bar (or a preset), choose what goes in, save a folder + zip, copy the Discord text.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "clips_ui.h"
 #include "../ui/typography.h"
@@ -16,6 +17,7 @@
 #include "../ui/input_map.h"
 #include "dect2/common/u8file.h"
 #include <fstream>
+#include "dect2/common/version.h"
 
 using namespace clips;
 
@@ -146,7 +148,7 @@ std::string saveSnapshot(App& a, double now) {
     const std::string path = plat::saveFileDialog(snapshotFileName(cap).c_str());
     if (path.empty()) return "";
     const std::vector<uint8_t> png = encodePng(im.rgba.data(), im.w, im.h);
-    std::ofstream o(dect2::u8file(path), std::ios::binary);
+    dect2::SaveStream o(dect2::u8file(path), std::ios::binary);
     o.write((const char*)png.data(), (std::streamsize)png.size());
     o.flush();
     return o ? std::string(tr("Saved")) + " " + path : std::string(tr("Could not write the file.")) + " " + path;
@@ -237,7 +239,7 @@ void draw(App& a) {
     ImGui::SetNextItemWidth(w);
     ImGui::InputTextWithHint("##snapplace", tr("Place (optional, shown in the caption)"), D.place, sizeof D.place);
     if (ImGui::Button(tr("Save snapshot..."))) { const std::string r = saveSnapshot(a, now); if (!r.empty()) D.status = r; }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("A PNG of what the spectrum and waterfall show now, with frequency, mode, time and the OnAir version in a caption."));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("A PNG of what the spectrum and waterfall show now, with frequency, mode, time and the OnAir SDR version in a caption."));
     ImGui::SameLine();
     if (ImGui::Button(tr("Copy caption"))) { ImGui::SetClipboardText(snapCaption(snapCaptionNow(a, now)).c_str()); D.status = tr("Copied: paste it with the picture"); }
     if (!D.status.empty()) ImGui::TextWrapped("%s", D.status.c_str());

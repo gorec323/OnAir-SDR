@@ -32,6 +32,7 @@ object OnAirNative {
     ): String
     external fun nativeStop()
     external fun nativeRunning(): Boolean
+    external fun nativeSetPower(saving: Boolean, hidden: Boolean)
     external fun nativeNote(): String
     external fun nativeRetune(hz: Double)
     external fun nativeSetGain(db: Double, agc: Boolean)
@@ -51,7 +52,12 @@ object OnAirNative {
     external fun nativeRecStop()
     external fun nativeCdrListen(serviceId: Int)
     external fun nativeDrmSlide(lastSeq: Long): ByteArray
+    external fun nativeDrmEpg(lastLogoHash: Long): ByteArray
     external fun nativeDrmJournaline(objectId: Int): String
+    external fun nativeDrmServices(): String
+    external fun nativeDrmSelect(shortId: Int)
+    external fun nativeDrmAlert(): String
+    external fun nativeDrmText(): String
     external fun nativeCodecs(dir: String): String
     external fun nativeCodecList(dir: String): String
     external fun nativeCodecCheck(name: String, path: String, tryLoad: Boolean): String

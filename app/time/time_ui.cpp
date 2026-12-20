@@ -82,7 +82,7 @@ std::string rangeNote(const App& a) {
     if (!d.isRadio() || d.minFreqHz <= 0) return "";
     if (a.freqMhz * 1e6 >= d.minFreqHz) return "";
     char b[640];
-    snprintf(b, sizeof b, "This radio is specified from %.6g MHz: OnAir still tries %.4g kHz, but the driver may not reach it or the signal may be weak or absent. The LF stations (DCF77, MSF, WWVB, JJY) need a radio that "
+    snprintf(b, sizeof b, "This radio is specified from %.6g MHz: OnAir SDR still tries %.4g kHz, but the driver may not reach it or the signal may be weak or absent. The LF stations (DCF77, MSF, WWVB, JJY) need a radio that "
              "tunes below 1 MHz: an SDRplay, an Airspy HF+, or an RTL-SDR in direct sampling mode, with an LF antenna (a ferrite rod or a long wire). "
              "BPC (68.5 kHz) is below the HackRF and most HF radios too: it needs an LF-capable radio or an upconverter in front of the radio. "
          "WWV / WWVH, BPM and HLA are on HF and work with any radio that reaches 2.5 - 15 MHz.", d.minFreqHz / 1e6, a.freqMhz * 1e3);
@@ -132,8 +132,20 @@ void timeView(App& a) {
     // the received time, large
     ImGui::PushFont(a.mono, 30.f);
     if (t.timeValid) ImGui::TextColored(t.confirmed ? pal::okGreen() : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s UTC", utcText(t.utcNow).c_str());
+    else if (t.sysValid) ImGui::Text("%s UTC", utcText(t.sysUtc).c_str());
     else ImGui::TextDisabled("----.--.-- --:--:-- UTC");
     ImGui::PopFont();
+    if (t.sysValid) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", t.sysCalibrated ? tr("Computer clock, with its second set by the station's ticks (right if the clock is within half a second)")
+                                                  : tr("Computer clock, not yet checked against the station"));
+        ImGui::PopTextWrapPos();
+        if (t.sysCalibrated) kvRow(a, tr("clock correction"), "%+.1f ms", -t.sysOffsetMs);
+    } else if (t.timeValid && t.station == Rwm) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", tr("RWM sends no time of day: the date and minute are the computer's, the seconds are the station's"));
+        ImGui::PopTextWrapPos();
+    }
     if (t.timeValid && f.utcOffsetMin) {
         ImGui::SameLine(0, 12 * gUi);
         ImGui::AlignTextToFramePadding();
@@ -322,7 +334,7 @@ void list(App& a) {
     const dect2::TimeTelemetry& t = a.rx.timesig;
     ImGui::TextUnformatted(stationName(t.station));
     ImGui::PushFont(a.mono, 0);
-    ImGui::TextUnformatted(t.timeValid ? utcText(t.utcNow, false).c_str() : "--:--:--");
+    ImGui::TextUnformatted(t.timeValid ? utcText(t.utcNow, false).c_str() : t.sysValid ? utcText(t.sysUtc, false).c_str() : "--:--:--");
     if (t.clockValid) ImGui::Text("%+.1f ms", t.clockOffsetAvgMs);
     ImGui::PopFont();
 }

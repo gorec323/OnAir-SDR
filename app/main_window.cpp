@@ -10,9 +10,9 @@
 #include "app.h"
 #include "dect2/power/power.h"
 #include "ui/typography.h"
+#include "ui/contrast.h"
 #include "ui/cjk_fonts.h"
 #include "i18n/i18n.h"
-#include "ui/contrast.h"
 #include "dect2/source/iq_file.h"
 #include "panels/gallery.h"
 #include "dect2/engine/crash_report.h"
@@ -28,6 +28,7 @@
 #include "gfx/render_caps.h"
 #endif
 #include "main_internal.h"
+#include "ui/a11y_tree.h"
 
 bool gWayland = false;
 
@@ -171,20 +172,23 @@ GLFWwindow* createMainWindow(int argc, char** argv) {
         gfx::windowHints();
         glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE);   // a fullscreen main window stays up when another window or monitor is clicked (#71)
         if (hidden) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+#ifdef _WIN32
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);   // shown below, after the screen reader adapter is attached (AccessKit needs a window not yet shown)
+#endif
         int winW = 1500, winH = 900;
         if (const char* ws = getenv("ONAIR_WINSIZE")) sscanf(ws, "%dx%d", &winW, &winH);   // dev: the size of a --shot window, e.g. 1000x700
 #ifdef __EMSCRIPTEN__
         glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);   // the browser: a drawing buffer of CSS size x devicePixelRatio, and GLFW reports it
 #endif
-        window = glfwCreateWindow(winW, winH, "OnAir", nullptr, nullptr);
+        window = glfwCreateWindow(winW, winH, "OnAir SDR", nullptr, nullptr);
         if (!window && gfx::levelCount() > 1) fprintf(stderr, "no %s context; trying the next lower version\n", gfx::levelName());
     }
     if (!window) {
         const std::string why = gGlfwError.empty() ? std::string("no reason given") : gGlfwError;
-        fprintf(stderr, "OnAir: could not open a window or graphics context (%s)\n", why.c_str());
+        fprintf(stderr, "OnAir SDR: could not open a window or graphics context (%s)\n", why.c_str());
 #ifndef __EMSCRIPTEN__
-        plat::showFatalError("OnAir", ("OnAir could not open its window: " + why + "\n\nThe graphics driver needs to offer at least OpenGL 3.0. "
-            "On a Raspberry Pi or another board with a Mesa driver that offers only an old version, start OnAir with:\n"
+        plat::showFatalError("OnAir SDR", ("OnAir SDR could not open its window: " + why + "\n\nThe graphics driver needs to offer at least OpenGL 3.0. "
+            "On a Raspberry Pi or another board with a Mesa driver that offers only an old version, start OnAir SDR with:\n"
             "MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 onair\n"
             "(over SSH or without a display there is no window; set DISPLAY or use a local session).").c_str());
 #endif
@@ -201,7 +205,7 @@ GLFWwindow* createMainWindow(int argc, char** argv) {
             if (hidden) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
             int winW = 1500, winH = 900;
             if (const char* ws = getenv("ONAIR_WINSIZE")) sscanf(ws, "%dx%d", &winW, &winH);
-            GLFWwindow* w = glfwCreateWindow(winW, winH, "OnAir", nullptr, nullptr);
+            GLFWwindow* w = glfwCreateWindow(winW, winH, "OnAir SDR", nullptr, nullptr);
             glfwDefaultWindowHints();
             return w;
         });
@@ -239,7 +243,12 @@ GLFWwindow* createMainWindow(int argc, char** argv) {
     if (const char* e = getenv("DECT2_WINSIZE")) { int w = 0, h = 0; if (sscanf(e, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) glfwSetWindowSize(window, w, h); }   // dev: try a small screen
     gWindow = window;
     // minimised / restored: the power policy (View > Power > Save power when hidden) slows the background work while the window is away
-    glfwSetWindowIconifyCallback(window, [](GLFWwindow*, int iconified) { dect2::power::setAppHidden(iconified != 0); });
+    glfwSetWindowIconifyCallback(window, [](GLFWwindow*, int iconified) { dect2::power::setAppHidden(iconified != 0); gfx::pictureChanged(); });
+    glfwSetWindowRefreshCallback(window, [](GLFWwindow*) { gfx::pictureChanged(); });   // the window system lost the picture (uncovered without a compositor)
+#ifdef _WIN32
+    a11y::treeEarly(window);   // the AccessKit Windows adapter must exist before the window is first shown
+    if (!hidden) glfwShowWindow(window);
+#endif
     return window;
 }
 
@@ -247,17 +256,31 @@ GLFWwindow* createMainWindow(int argc, char** argv) {
 // (ImGui 1.92: MergeMode always merges into the font added LAST, whatever ImFontConfig::DstFont says, so each base font gets its CJK fonts before the next base font is added;
 // merging into the first font after the second was added trips an assert in ImFontAtlasBuildSetupFontSpecialGlyphs in a Debug build, #104)
 static void mergeCjk(ImGuiIO& io, ImFont* dst) {
-    // the interface language puts its own CJK fonts first (cjk_order.h); loadFonts() runs again when the language changes
-    for (const auto& f : plat::cjkFontCandidates(i18n::current())) {
+    for (const std::string& f : plat::cjkFontCandidates(i18n::current())) {   // the interface language puts its own fonts first
         if (access(f.c_str(), R_OK) != 0) continue;
         ImFontConfig mc;
         mc.MergeMode = true;
         mc.DstFont = dst;
-        // Hiragino (macOS, "ヒラギノ" in the Japanese file name) fills its em box, so at 100% its kana and kanji look larger than the Latin
-        // text; 0.9 matches the bundled Chinese font (cjk_fonts.cpp). The other CJK fonts keep the size of dst.
-        const bool hiragino = f.find("Hiragino") != std::string::npos || f.find("\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E") != std::string::npos;
-        io.Fonts->AddFontFromFileTTF(f.c_str(), dst->Sources[0]->SizePixels * (hiragino ? 0.9f : 1.0f), &mc);
+        // Hiragino looks larger than Latin text, so it is scaled down; the other CJK fonts keep the size of the font they join
+        float size = dst->Sources[0]->SizePixels;
+        if (f.find("Hiragino") != std::string::npos || f.find("\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E") != std::string::npos) size *= 0.9f;
+        io.Fonts->AddFontFromFileTTF(f.c_str(), size, &mc);
     }
+}
+
+// the first system monospace font that loads, with its CJK fonts merged in; null when none does
+static ImFont* systemMono(ImGuiIO& io) {
+    for (const std::string& f : plat::monoFontCandidates()) {
+        if (access(f.c_str(), R_OK) != 0) continue;
+        ImFontConfig c;
+        cjk::configureBase(c);
+        ImFont* font = io.Fonts->AddFontFromFileTTF(f.c_str(), 13.0f, &c);
+        if (!font) continue;
+        cjk::merge(io, font);
+        mergeCjk(io, font);
+        return font;
+    }
+    return nullptr;
 }
 
 void loadFonts(App& app, ImGuiIO& io) {
@@ -265,27 +288,14 @@ void loadFonts(App& app, ImGuiIO& io) {
         app.ui = typo::fonts().regular; app.mono = typo::fonts().mono;
         return;
     }
-    auto systemMono = [&]() -> ImFont* {
-        ImFontConfig config;
-        cjk::configureBase(config);
-        for (const auto& path : plat::monoFontCandidates()) {
-            if (access(path.c_str(), R_OK) != 0) continue;
-            if (ImFont* f = io.Fonts->AddFontFromFileTTF(path.c_str(), 13.0f, &config)) {
-                cjk::merge(io, f);
-                mergeCjk(io, f);
-                return f;
-            }
-        }
-        return nullptr;
-    };
-    ImFont* ui = systemMono();
-    if (!ui) ui = typo::loadEmbeddedMono(io, 13.0f, mergeCjk);
+    ImFont* ui = systemMono(io);
+    if (!ui) ui = typo::loadEmbeddedMono(io, 13.0f, [](ImGuiIO& i, ImFont* f) { mergeCjk(i, f); });
     if (!ui) {
         ui = io.Fonts->AddFontDefault();
         cjk::merge(io, ui);
         mergeCjk(io, ui);
     }
     app.ui = ui;
-    app.mono = systemMono();
+    app.mono = systemMono(io);
     if (!app.mono) app.mono = ui;
 }

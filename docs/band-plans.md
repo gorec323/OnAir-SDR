@@ -1,6 +1,6 @@
 # Band plans
 
-A band plan is the channel raster and the allocations of a country: the TV channels, FM, DAB, AM, airband, PMR, marine VHF, amateur and ISM bands. OnAir ships plans for 27 countries and a generic European one, and lets you import your own.
+A band plan is the channel raster and the allocations of a country: the TV channels, FM, DAB, AM, airband, PMR, marine VHF, amateur and ISM bands. OnAir SDR ships plans for 27 countries and a generic European one, and lets you import your own.
 
 Where it shows:
 
@@ -64,6 +64,13 @@ To check or update:
 2. Run `python3 -I tools/check_bandplan_br.py planos_basicos.zip`. It reads PBFM, PBOM and PBTVD and prints every row whose channel or frequency does not land on a channel of the `br` plan, plus the channel range of each file. Exit status 0 means everything fits; a missing file or a changed CSV layout also exits 1. `python3 -m unittest tools/test_check_bandplan_br.py` tests the checker itself on small made-up ZIPs.
 3. If rows do not fit, change the `fm-br`, `mw-r2` or `tv-br` template in `data/bandplans/builtin.json`, update the dates in this section and run `test_bandplan`.
 4. For the amateur bands, compare Tabela I of the current Ato (Anatel, Legislação, Atos de Requisitos Técnicos de Gestão do Espectro) with the `ham-br` template. A newer Ato replaces 926/2024 when the PDFF cites it for the amateur service.
+
+## Your own plan as a file you edit
+
+The band plan picker is in Decode > Data and backup > Datasets and on the TV scan tab. **Edit file** opens the active plan's JSON file in your text editor; a
+built-in plan is first copied to one of your own ("... (my copy)") and chosen. Your plans are the files `user-*.json` in the `bandplans`
+folder of the settings folder. OnAir reads them at every start, and again within two seconds when one is saved, added or removed, so the
+spectrum names, the band edges and the channels follow at once. A file with a mistake is left out and the message says where.
 
 ## Import and export
 

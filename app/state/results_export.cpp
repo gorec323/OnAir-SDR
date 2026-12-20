@@ -11,6 +11,8 @@
 
 namespace resexp {
 
+void Table::add(std::vector<std::string> r, double t) { rows.push_back(std::move(r)); epoch.push_back(t); }
+
 std::string num(double v, int dec) {
     if (dec < 0) dec = 0;
     if (dec > 9) dec = 9;
@@ -147,7 +149,7 @@ static std::string adifMode(const std::string& m) {
 }
 
 std::string toAdif(const Table& t) {
-    std::string o = "OnAir logbook export\n";
+    std::string o = "OnAir SDR logbook export\n";
     adifField(o, "ADIF_VER", "3.1.4");
     adifField(o, "PROGRAMID", "OnAir");
     o += "<EOH>\n";
@@ -220,7 +222,7 @@ static std::vector<Pt> points(const Table& t) {
 }
 
 std::string toKml(const Table& t) {
-    std::string o = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\">\n<Document>\n<name>OnAir</name>\n";
+    std::string o = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\">\n<Document>\n<name>OnAir SDR</name>\n";
     for (const Pt& p : points(t)) {
         o += "<Placemark><name>" + xmlEsc(p.name) + "</name>";
         if (!p.desc.empty()) o += "<description>" + xmlEsc(p.desc) + "</description>";

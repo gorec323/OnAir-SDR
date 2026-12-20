@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Map badges, app side: see badges_client.h and docs/MAP-BADGES-4.0.md.
+#include "dect2/common/incognito.h"
 #include "dect2/badges/badges_client.h"
 #include "dect2/automation/json_mini.h"
 #include <algorithm>
@@ -106,7 +107,7 @@ void ToastQueue::save() const {
     if (file_.empty()) return;
     std::error_code ec;
     fs::create_directories(fs::path(file_).parent_path(), ec);
-    std::ofstream f(file_, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(file_, std::ios::binary | std::ios::trunc);
     for (const auto& k : shown_) f << k << '\n';
 }
 void ToastQueue::push(const std::vector<Award>& awards) {
@@ -152,7 +153,7 @@ int Profile::earnedCount() const { int n = 0; for (const auto& b : badges) if (b
 Profile parseMe(const std::string& body) {
     Profile p;
     aj::Value v; std::string e;
-    if (body.empty() || !aj::parse(body, v, e) || v.type != aj::Value::Obj) { p.error = "The map server sent an answer OnAir could not read."; return p; }
+    if (body.empty() || !aj::parse(body, v, e) || v.type != aj::Value::Obj) { p.error = "The map server sent an answer OnAir SDR could not read."; return p; }
     p.ok = true;
     p.signedIn = v.flag("signedIn");
     p.configured = v.flag("configured", true);

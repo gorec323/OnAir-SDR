@@ -4,27 +4,24 @@
 // The setup wizard (v3, six screens, every one skippable): 1 the radio (found and explained with a help link each, or no radio / the test
 // signal), 2 the location (a city search, a locator or coordinates, or skipped) which sets the country, ITU region, band plans, FM step,
 // DAB band III, TV channels, the ADS-B position and the time zone, 3 the interests (which modes come first, the starting mode and a
-// starter preset list), 4 a summary with the tour on offer.
+// starter preset list), 4 a summary.
 // v3 adds regional presets (Lithuania, EU, ... one click sets band plan, TV raster, FM band, default frequencies and units), an antenna screen with
-// hints for the chosen interests, a codec screen (user-installed voice codecs, "Look again") and Easy mode (every mode opens its Simple view). Re-run from Help > Setup and lessons > Run setup again.
+// hints for the chosen interests, a codec screen (user-installed voice codecs, "Look again"). Re-run from Help > Run setup again.
 // The step is saved, so a setup closed halfway resumes there. The place tables, the mappings and the interests are in setup_logic.h
-// (tested by tests/app/test_setup.cpp); the lesson goals and the radio notes are in learn_logic.h.
+// (tested by tests/app/test_setup.cpp); the antennas, regions and radio notes are in learn_logic.h.
 #include "../app.h"
 #include "../web/usb_web.h"
 #include "../panels/fixit.h"
 #include "dect2/geo/maidenhead.h"
 #include "dect2/engine/mode_tuning.h"
 #include "dect2/engine/updater.h"
-#include "tour_logic.h"
 #include "learn_logic.h"
 #include "setup_logic.h"
 #include "mode_visibility.h"
 #include <set>
 #include "../state/presets_app.h"
 #include "../codec/speech_codec_ui.h"
-#include "kit/mode_panel.h"
 
-// The first-run tour is in tour.cpp; the lessons in learn.cpp.
 
 namespace {
 
@@ -86,21 +83,21 @@ const char* driverNote() {
     switch (fixit::currentOs()) {
     case fixit::OsWin: return N_("Windows: most USB radios (RTL-SDR, HackRF, Airspy) need the WinUSB driver once. Run Zadig, pick the radio, choose WinUSB and press Install. SDRplay radios use the SDRplay API instead.");
     case fixit::OsLinux: return N_("Linux: your account needs permission to open the radio. The udev rules (install-udev-rules.sh, done by the .deb) give it; unplug and replug afterwards. If the kernel's TV driver grabs an RTL-SDR, the rules blacklist it.");
-    default: return N_("macOS: USB radios need no driver. If one is not found, try another cable or port (some cables only charge), and allow OnAir if macOS asks about USB accessories. SDRplay radios need the SDRplay API.");
+    default: return N_("macOS: USB radios need no driver. If one is not found, try another cable or port (some cables only charge), and allow OnAir SDR if macOS asks about USB accessories. SDRplay radios need the SDRplay API.");
     }
 }
 
 void radioStep(App& a) {
-    ImGui::TextUnformatted(tr("Your radio. OnAir looks for radios on USB and picks one for you; a radio on the network is added by its address. You can also go on without one."));
+    ImGui::TextUnformatted(tr("Your radio. OnAir SDR looks for radios on USB and picks one for you; a radio on the network is added by its address. You can also go on without one."));
     ImGui::Spacing();
     int radios = 0, demo = -1, cur = -1;
     for (int i = 0; i < (int)a.devices.size(); i++) {
         const DeviceInfo& d = a.devices[i];
         if (d.kind == DeviceInfo::Synthetic && demo < 0) demo = i;
-        if (!d.isRadio()) continue;
+        if (!d.isRadio() || !d.canReceive) continue;   // a transmit-only radio (an FL2000 dongle) is no receiver for this step
         radios++;
         ImGui::PushID(i);
-        if (ImGui::RadioButton(d.name.c_str(), a.devIdx == i)) a.devIdx = i;
+        if (ImGui::RadioButton(tr(d.name.c_str()), a.devIdx == i)) a.devIdx = i;
         ImGui::SameLine();
         if (ImGui::SmallButton("?")) dect2::openUrl(setup::radioHelpUrl(d.board, d.name));
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Open the help page for this radio in your browser"));
@@ -114,7 +111,7 @@ void radioStep(App& a) {
     if (demo >= 0) {
         if (ImGui::RadioButton(tr("No radio yet: use the test signal"), a.devIdx == demo)) a.devIdx = demo;
         ImGui::Indent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
-        ImGui::TextDisabled("%s", tr("A test signal made inside OnAir (a TV programme, FM and more). You can try everything with it; recordings (IQ files) open from Source."));
+        ImGui::TextDisabled("%s", tr("A test signal made inside OnAir SDR (a TV programme, FM and more). You can try everything with it; recordings (IQ files) open from Source."));
         ImGui::Unindent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
     }
     ImGui::Spacing();
@@ -209,13 +206,13 @@ void locationStep(App& a) {
         ImGui::TextDisabled(tr("TV: %s, %d MHz channels.  Band plan: %s.  Time zone: %s."), d.tv.c_str(), d.tvMhz, d.bandPlan.empty() ? tr("automatic") : d.bandPlan.c_str(), d.tz.empty() ? tr("the computer's") : d.tz.c_str());
     } else {
         ImGui::Spacing();
-        ImGui::TextDisabled("%s", tr("Skipped: nothing is changed. OnAir keeps its automatic choices from the system language."));
+        ImGui::TextDisabled("%s", tr("Skipped: nothing is changed. OnAir SDR keeps its automatic choices from the system language."));
     }
 }
 
 // the antenna: what you connect decides what you hear; hints follow the interests ticked on the next screen (or the ones saved)
 void antennaStep(App& a) {
-    ImGui::TextUnformatted(tr("Which antenna will you use? It matters more than the radio. OnAir uses the answer for hints only; nothing is changed in the radio."));
+    ImGui::TextUnformatted(tr("Which antenna will you use? It matters more than the radio. OnAir SDR uses the answer for hints only; nothing is changed in the radio."));
     ImGui::Spacing();
     const learn::AntennaDef* A = learn::antennas();
     for (int i = 0; i < learn::AntCount; i++) {
@@ -243,13 +240,13 @@ void codecStep(App& a) {
     else
         ImGui::TextUnformatted(tr("Only digital voice modes need a codec. You can skip this screen and come back from Help > Voice codecs."));
     ImGui::Spacing();
-    ImGui::TextDisabled("%s", tr("OnAir does not include or download these codecs (they are patented). You build or install them on your own computer; whether you may use them is your own responsibility. FreeDV, M17, DAB, DRM and TV need nothing."));
+    ImGui::TextDisabled("%s", tr("OnAir SDR does not include or download these codecs (they are patented). You build or install them on your own computer; whether you may use them is your own responsibility. FreeDV, M17, DAB, DRM and TV need nothing."));
     ImGui::Spacing();
     appcodec::wizardCodecPanel();
 }
 
 void interestStep(App& a) {
-    ImGui::TextUnformatted(tr("What interests you? Tick what you like, or nothing. This sets which modes are listed first, where OnAir starts and a few starter presets."));
+    ImGui::TextUnformatted(tr("What interests you? Tick what you like, or nothing. This sets which modes are listed first, where OnAir SDR starts and a few starter presets."));
     ImGui::Spacing();
     const setup::InterestDef* I = setup::interests();
     for (int i = 0; i < setup::IntCount; i++) {
@@ -266,7 +263,7 @@ void interestStep(App& a) {
 void doneStep(App& a) {
     const setup::Derived d = derived(a);
     const learn::Region& r = learn::regions(nullptr)[learn::clampRegion(d.region)];
-    ImGui::TextUnformatted(tr("All set. This is what OnAir will use:"));
+    ImGui::TextUnformatted(tr("All set. This is what OnAir SDR will use:"));
     ImGui::Spacing();
     const bool okDev = a.devIdx >= 0 && a.devIdx < (int)a.devices.size();
     ImGui::TextDisabled(tr("Radio: %s"), okDev ? a.devices[a.devIdx].name.c_str() : tr("none"));
@@ -279,17 +276,10 @@ void doneStep(App& a) {
     ImGui::TextDisabled(tr("Antenna: %s"), tr(learn::antennas()[std::max(0, std::min((int)learn::AntCount - 1, a.setupAntenna))].label));
     const std::string startName = a.setupInterests ? modeNameById(setup::startModeFor(a.setupInterests), r) : std::string();
     ImGui::Spacing();
-    if (!startName.empty()) { ImGui::TextUnformatted(tr("OnAir will start in:")); ImGui::SameLine(); ImGui::TextColored(pal::accent(), "%s", startName.c_str()); }
-    else ImGui::TextUnformatted(tr("OnAir keeps the mode it has."));
+    if (!startName.empty()) { ImGui::TextUnformatted(tr("OnAir SDR will start in:")); ImGui::SameLine(); ImGui::TextColored(pal::accent(), "%s", startName.c_str()); }
+    else ImGui::TextUnformatted(tr("OnAir SDR keeps the mode it has."));
     ImGui::Spacing();
-    ImGui::Checkbox(tr("Easy mode (recommended)"), &a.setupEasy);
-    ImGui::Indent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
-    ImGui::TextDisabled("%s", tr("Every mode opens its Simple view: the spectrum and one screen with a Start button and the key controls. The detailed tabs are one click away (Simple | Advanced above them)."));
-    ImGui::Unindent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
-    ImGui::Spacing();
-    ImGui::TextDisabled("%s", tr("Change any of this at any time: Help > Setup and lessons > Run setup again, Mode > Modes shown, View > Language, Settings > Appearance > Font look."));
-    ImGui::Spacing();
-    ImGui::TextUnformatted(tr("Want a guided tour? The lessons show the real controls one at a time (tuning, gain, the waterfall, modes, sound, recording). Each takes under a minute and can be skipped."));
+    ImGui::TextDisabled("%s", tr("Change any of this at any time: Help > Run setup again, Tools > Modes shown, View > Language."));
 }
 
 void helpButton() {
@@ -298,7 +288,7 @@ void helpButton() {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("What the setup does"));
     if (ImGui::BeginPopup("##setuphelppop")) {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34);
-        ImGui::TextUnformatted(tr("The setup has six short screens and every one can be skipped. Nothing is forced.\n\nRadio: OnAir looks for radios on USB and on the network and picks one. \"?\" beside a radio opens its help page. Without a radio, the test signal lets you try OnAir.\n\nLocation: one click on a region preset (Lithuania, the EU, ...) or a city, a locator or coordinates give your country, the band plan, the TV channels, the FM band and step, the default frequencies and the units.\n\nAntenna: hints for what you can hear with the antenna you have.\n\nInterests: decide which modes are starred and listed first, where OnAir starts and a few starter presets. Everything stays available.\n\nCodecs: digital voice needs a codec plug-in that you install yourself; Look again checks the folder.\n\nEasy mode on the last screen opens every mode in its Simple view. Run the setup again any time from Help > Setup and lessons > Run setup again, or from Settings."));
+        ImGui::TextUnformatted(tr("The setup has six short screens and every one can be skipped. Nothing is forced.\n\nRadio: OnAir SDR looks for radios on USB and on the network and picks one. \"?\" beside a radio opens its help page. Without a radio, the test signal lets you try OnAir SDR.\n\nLocation: one click on a region preset (Lithuania, the EU, ...) or a city, a locator or coordinates give your country, the band plan, the TV channels, the FM band and step, the default frequencies and the units.\n\nAntenna: hints for what you can hear with the antenna you have.\n\nInterests: decide which modes are starred and listed first, where OnAir SDR starts and a few starter presets. Everything stays available.\n\nCodecs: digital voice needs a codec plug-in that you install yourself; Look again checks the folder.\n\nRun the setup again any time from Help > Run setup again, or from Settings."));
         ImGui::PopTextWrapPos();
         ImGui::EndPopup();
     }
@@ -311,14 +301,12 @@ void setupWizardOpen(App& a) {
     // first run: resume a setup closed halfway; from the Help menu: from the start, with the answers of the last run
     a.setupStep = plat::prefs().getB("setupDone", false) ? 0 : learn::setupResumeStep(plat::prefs().getI(learn::prefSetupStep(), 0), kSteps);
     a.setupRegion = learn::clampRegion(plat::prefs().getI("setupRegion", 0));
-    a.setupGoals = (unsigned)plat::prefs().getI("setupGoals", 0);
     a.setupInterests = (unsigned)plat::prefs().getI("setupInterests", 0);
     a.setupAntenna = (int)std::max(0L, std::min((long)learn::AntCount - 1, plat::prefs().getI(learn::prefAntenna(), learn::AntWhip)));
     snprintf(a.setupLoc, sizeof a.setupLoc, "%s", plat::prefs().getS("setupLoc", "").c_str());
     snprintf(a.setupCountry, sizeof a.setupCountry, "%s", plat::prefs().getS("setupCountry", "").c_str());
     a.setupQuery[0] = 0;
     a.setupUnits = (int)std::max(0L, std::min(2L, plat::prefs().getI("setupUnits", 0)));
-    a.setupEasy = modepanel::easyModeOn();
     if (!plat::prefs().getB("setupDone", false)) saveStep(a);   // the step key marks an unfinished setup, so it resumes even when the settings are saved at exit
 }
 
@@ -405,20 +393,17 @@ void setupApplyPreset(App& a, const std::string& presetId, int units) {
     plat::prefs().flush();
 }
 
-// how = 0 skip (change nothing), 1 finish and start the lessons, 2 finish only, 3 finish and take the window tour
+// how = 0 skip (change nothing), 1 finish
 static void setupFinish(App& a, int how) {
     a.setupOpen = false;
     if (how) {
         const setup::Derived d = derived(a);
         setupApplyRegion(a, d, a.setupUnits);
-        a.setupGoals = setup::goalBitsFor(a.setupInterests);
         plat::prefs().setI("setupRegion", a.setupRegion);
-        plat::prefs().setI("setupGoals", (long)a.setupGoals);
         plat::prefs().setI("setupInterests", (long)a.setupInterests);
         plat::prefs().setS("setupLoc", a.setupLoc);
         plat::prefs().setS("setupCountry", a.setupCountry);
         plat::prefs().setI(learn::prefAntenna(), a.setupAntenna);
-        modepanel::setEasyMode(a.setupEasy);
         if (a.setupInterests) {
             applyInterests(a, d);
             const std::string startId = setup::startModeFor(a.setupInterests);
@@ -429,8 +414,22 @@ static void setupFinish(App& a, int how) {
     plat::prefs().setI(learn::prefSetupStep(), 0);
     savePrefs(a);
     plat::prefs().flush();
-    if (how == 1) { plat::prefs().setB(tour::prefKey(), true); lessonsStart(a); }   // the lessons cover the tour's ground, on the real controls
-    else if (how == 3 || (how == 0 && !plat::prefs().getB(tour::prefKey(), false))) tourStart(a);
+}
+
+// "fm", "tv" (the region's TV standard), a protocol entry or a mode id; restarts a running receiver
+void selectModeById(App& a, const std::string& id) {
+    const learn::Region& r = learn::regions(nullptr)[learn::clampRegion(plat::prefs().getI("setupRegion", 0))];
+    if (id == "fm") { selectMode(a, 5, nullptr); tuneFreq(a, r.fmMhz); return; }
+    if (id == "tv") {
+        if (r.tvId) { if (const ModeTuning* mt = modeTuningById(r.tvId)) { selectMode(a, mt->stdMode - 2, nullptr); return; } }
+        selectMode(a, r.tvFamily, nullptr);
+        if (r.tvFamily == 0) a.stdMode = r.tvStd;
+        return;
+    }
+    int n = 0;
+    const SubMode* t = subModes(n);
+    for (int i = 0; i < n; i++) if (id == t[i].id) { selectMode(a, t[i].stdMode - 2, t[i].id); return; }
+    if (const ModeTuning* mt = modeTuningById(id)) selectMode(a, mt->stdMode - 2, nullptr);
 }
 
 void setupWizard(App& a, ImVec2 disp) {
@@ -482,12 +481,8 @@ void setupWizard(App& a, ImVec2 disp) {
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.34f, 0.40f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.27f, 0.45f, 0.53f, 1));
     int finish = -1;
     if (last) {
-        if (ImGui::Button(tr("Start the lessons"), ImVec2(0, bh))) finish = 1;
+        if (ImGui::Button(tr("Start"), ImVec2(90 * u, bh))) finish = 1;
         ImGui::PopStyleColor(2);
-        ImGui::SameLine();
-        if (ImGui::Button(tr("Window tour instead"), ImVec2(0, bh))) finish = 3;
-        ImGui::SameLine();
-        if (ImGui::Button(tr("No tour, just start"), ImVec2(0, bh))) finish = 2;
     } else {
         if (ImGui::Button(tr("Next"), ImVec2(90 * u, bh))) a.setupStep++;
         ImGui::PopStyleColor(2);
@@ -504,7 +499,7 @@ void setupWizard(App& a, ImVec2 disp) {
     ImGui::SameLine(0, 18 * u);
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
     if (!last && ImGui::Button(tr("Later"), ImVec2(0, bh))) { a.setupOpen = false; saveStep(a); }   // closes it; the next start resumes here
-    if (!last && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Close the setup for now. It continues at this step next time, or from Help > Setup and lessons."));
+    if (!last && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Close the setup for now. It continues at this step next time, or from Help > Run setup again."));
     if (!last) ImGui::SameLine();
     if (ImGui::Button(tr("Skip setup"), ImVec2(0, bh))) finish = 0;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Skip the whole setup. Nothing is changed; it will not come back on its own."));

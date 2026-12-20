@@ -1083,6 +1083,7 @@ private:
             for (int i = 0; i < 77; i++) b77[i] = (uint8_t)(cw[i] ^ (j_.mode == kFt8 ? 0 : kFt4Rvec[i]));
             const std::string msg = unpack77(b77, &hash_);
             if (msg.empty()) return false;
+            if (mir && !messageCallsPlausible(msg)) return false;   // #776: the mirrored spectrum gave a noise word with a call no one holds
             tones = ftxTones(j_.mode, b77);
             d.msg = msg;
             d.how = lastHow_;
@@ -1534,7 +1535,7 @@ struct HfdigFtx::Impl {
                 for (auto it = tel.decodes.begin(); it != tel.decodes.end(); ++it)
                     if (it->early && it->mode == m && it->slotUtc == j.slotUtc && it->msg == d.msg) { tel.decodes.erase(it); wasEarly = true; break; }
                 tel.decodes.push_back(d);
-                if (!d.call.empty() && PskReporter::get().want()) PskReporter::get().spot(ftxModeName(m), d.hz, d.snrDb, d.call, d.grid, d.dialHz > 0 ? d.dialHz : 0.0);
+                if (!d.call.empty() && PskReporter::get().want()) PskReporter::get().spot(ftxModeName(m), d.hz, d.snrDb, d.call, d.grid, d.dialHz > 0 ? d.dialHz : 0.0, (int64_t)std::floor(j.slotUtc));   // the slot start (#890)
                 if (m == kWspr && !d.call.empty() && WsprNet::get().want())
                     WsprNet::get().spot(d.hz, d.snrDb, d.dt, d.call, d.grid, d.dbm, d.slotUtc, d.dialHz > 0 ? d.dialHz : 0.0);
                 if (!wasEarly) { tel.total++; tel.perMode[m]++; }

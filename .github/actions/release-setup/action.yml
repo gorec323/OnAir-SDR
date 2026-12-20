@@ -21,8 +21,11 @@ runs:
       if: inputs.plat == 'linux'
       shell: bash
       run: |
-        tools/release/retry.sh sudo apt-get update
-        tools/release/retry.sh sudo apt-get install -y -o Acquire::Retries=5 build-essential file desktop-file-utils cmake ninja-build pkg-config ccache nasm patchelf curl xz-utils libhackrf-dev libsoapysdr-dev libusb-1.0-0-dev libglfw3-dev libairspy0 libbladerf2 libiio0 liblimesuite20.10-1 libuhd4.1.0 libhamlib-dev libssl-dev
+        tools/release/retry.sh tools/release/apt_update.sh
+        # the compiler and the C library headers by name, so that every machine has the newest: while GitHub replaces its images, two jobs of
+        # one run had libc6-dev 3.18 and 3.19, and the package compiled all of the parts' 2800 files again (72 min)
+        V=$(gcc -dumpversion)
+        tools/release/retry.sh sudo apt-get install -y -o Acquire::Retries=5 gcc-$V g++-$V cpp-$V libgcc-$V-dev libstdc++-$V-dev libc6-dev linux-libc-dev build-essential file desktop-file-utils cmake ninja-build pkg-config ccache nasm patchelf curl xz-utils libhackrf-dev libsoapysdr-dev libusb-1.0-0-dev libglfw3-dev libwayland-dev libxkbcommon-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libairspy0 libbladerf2 libiio0 liblimesuite20.10-1 libuhd4.1.0 libhamlib-dev libssl-dev
     - name: Cache the shared FFmpeg (Linux)
       if: inputs.plat == 'linux'
       id: ffl
@@ -32,11 +35,24 @@ runs:
       if: inputs.plat == 'linux' && steps.ffl.outputs.cache-hit != 'true'
       shell: bash
       run: tools/package/build_ffmpeg.sh "$HOME/ffmpeg"
-    - name: "Gather the radio libraries (RTL-SDR is built from the RTL-SDR Blog source: the distribution's librtlsdr0 cannot drive the V4)"
+    - name: "Gather the radio libraries (RTL-SDR is built from the RTL-SDR Blog source: the distribution's librtlsdr0 cannot drive the V4) and GLFW 3.4 (the distribution's 3.3.6 has no Wayland)"
       if: inputs.plat == 'linux'
       shell: bash
       run: tools/package/collect_radio_libs_linux.sh "$GITHUB_WORKSPACE/build/radiolibs"
     # ---- macOS ----
+    # The Intel runner image of 2026-12-07 brings a Homebrew without bottles for Intel: LLVM, Qt and CMake were compiled from source and the
+    # disk image job hit its 6 hours. The formulae of 2026-08-24 still have them (what the last good Intel build, run 48008181725, installed).
+    - name: Pin Homebrew to the last formulae with Intel bottles (macOS x86_64)
+      if: inputs.plat == 'macos' && inputs.arch == 'x86_64'
+      shell: bash
+      run: |
+        set -eu
+        T="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+        rm -rf "$T"; mkdir -p "$T"; git -C "$T" init -q
+        git -C "$T" remote add origin https://github.com/Homebrew/homebrew-core
+        tools/release/retry.sh git -C "$T" fetch -q --depth 1 origin 83df2e67e3469233319a572feec4ec728c925574
+        git -C "$T" checkout -q FETCH_HEAD
+        { echo "HOMEBREW_NO_INSTALL_FROM_API=1"; echo "HOMEBREW_NO_AUTO_UPDATE=1"; echo "HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1"; echo "HOMEBREW_NO_INSTALL_UPGRADE=1"; } >> "$GITHUB_ENV"
     - name: Install dependencies (macOS)
       if: inputs.plat == 'macos'
       shell: bash
@@ -75,7 +91,7 @@ runs:
       shell: bash
       run: |
         set -eu
-        tools/release/retry.sh sudo apt-get update
+        tools/release/retry.sh tools/release/apt_update.sh
         tools/release/retry.sh sudo apt-get install -y -o Acquire::Retries=5 --no-install-recommends ninja-build ccache nasm pkg-config zip
         eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
         HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 tools/release/retry.sh brew install mingw-w64

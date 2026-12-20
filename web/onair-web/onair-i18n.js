@@ -12,7 +12,7 @@
   "use strict";
   const CAT = {
     en: {
-      "menu.view": "View", "menu.help": "Help", "menu.settings": "Settings...", "menu.theme": "Theme: {v}", "menu.wholeSpan": "Whole span", "menu.shortcuts": "Keyboard shortcuts", "menu.github": "OnAir on GitHub",
+      "menu.view": "View", "menu.help": "Help", "menu.settings": "Settings...", "menu.theme": "Theme: {v}", "menu.wholeSpan": "Whole span", "menu.shortcuts": "Keyboard shortcuts", "menu.github": "OnAir SDR on GitHub",
       "theme.dark": "Dark", "theme.light": "Light", "theme.auto": "Automatic",
       "conn.offline": "offline", "conn.connecting": "connecting", "conn.busy": "busy", "conn.error": "error", "conn.signin": "sign in", "conn.noreceiver": "no receiver",
       "state.offline": "Offline", "state.connecting": "Connecting", "state.idle": "Idle", "state.receiving": "Receiving", "state.muted": "Muted",
@@ -24,7 +24,7 @@
       "audio.listen": "Listen", "audio.stop": "Stop", "audio.mute": "Mute", "audio.unmute": "Unmute", "audio.volume": "Volume", "audio.level": "Signal level",
       "sec.receiver": "Receiver", "sec.listen": "Listen", "sec.display": "Display",
       "mode": "Mode", "tuning": "Tuning", "step": "Step", "enterFreq": "Enter frequency...",
-      "bandwidth": "Bandwidth", "squelch": "Squelch", "open": "open", "agc": "AGC", "agc.off": "Off", "agc.slow": "Slow", "agc.fast": "Fast", "gain": "Gain", "deemph": "De-emphasis", "deemph.off": "Off",
+      "bandwidth": "Bandwidth", "tone": "Tone", "tone.off": "Off", "tone.tip": "The CTCSS tone (Hz) or DCS code (D...) that opens the squelch", "squelch": "Squelch", "open": "open", "agc": "AGC", "agc.off": "Off", "agc.slow": "Slow", "agc.fast": "Fast", "gain": "Gain", "deemph": "De-emphasis", "deemph.off": "Off",
       "filter.narrow": "Narrow", "filter.normal": "Normal", "filter.wide": "Wide", "filter": "Filter",
       "muteAudio": "Mute audio", "record": "Record audio", "rec": "Rec", "buffer": "Audio buffer",
       "colours": "Colours", "range": "Range", "floor": "Floor", "autoRange": "Auto-range", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "wholeSpan": "Whole span", "around": "Around",
@@ -51,7 +51,7 @@
       "dir.title": "OnAir Web stations", "dir.sub": "Receivers shared by their owners. Open one to listen in your browser.",
     },
     lt: {
-      "menu.view": "Rodinys", "menu.help": "Pagalba", "menu.settings": "Nustatymai...", "menu.theme": "Tema: {v}", "menu.wholeSpan": "Visas ruozas", "menu.shortcuts": "Klaviaturos nuorodos", "menu.github": "OnAir GitHub",
+      "menu.view": "Rodinys", "menu.help": "Pagalba", "menu.settings": "Nustatymai...", "menu.theme": "Tema: {v}", "menu.wholeSpan": "Visas ruozas", "menu.shortcuts": "Klaviaturos nuorodos", "menu.github": "OnAir SDR GitHub",
       "theme.dark": "Tamsi", "theme.light": "Šviesi", "theme.auto": "Automatinė",
       "conn.offline": "neprisijungta", "conn.connecting": "jungiamasi", "conn.busy": "užimta", "conn.error": "klaida", "conn.signin": "prisijunkite", "conn.noreceiver": "nėra imtuvo",
       "state.offline": "Neprisijungta", "state.connecting": "Jungiamasi", "state.idle": "Laukia", "state.receiving": "Klausoma", "state.muted": "Nutildyta",
@@ -63,7 +63,7 @@
       "audio.listen": "Klausyti", "audio.stop": "Stop", "audio.mute": "Nutildyti", "audio.unmute": "Įjungti garsą", "audio.volume": "Garsumas", "audio.level": "Signalo lygis",
       "sec.receiver": "Imtuvas", "sec.listen": "Klausymas", "sec.display": "Vaizdas",
       "mode": "Režimas", "tuning": "Derinimas", "step": "Žingsnis", "enterFreq": "Įvesti dažnį...",
-      "bandwidth": "Juosta", "squelch": "Triukšmo slopintuvas", "open": "atviras", "agc": "AGC", "agc.off": "Išjungta", "agc.slow": "Lėta", "agc.fast": "Greita", "gain": "Stiprinimas", "deemph": "Deakcentas", "deemph.off": "Išjungta",
+      "bandwidth": "Juosta", "tone": "Tonas", "tone.off": "Išjungta", "tone.tip": "CTCSS tonas (Hz) arba DCS kodas (D...), kuris atidaro triukšmo slopintuvą", "squelch": "Triukšmo slopintuvas", "open": "atviras", "agc": "AGC", "agc.off": "Išjungta", "agc.slow": "Lėta", "agc.fast": "Greita", "gain": "Stiprinimas", "deemph": "Deakcentas", "deemph.off": "Išjungta",
       "filter.narrow": "Siaura", "filter.normal": "Įprasta", "filter.wide": "Plati", "filter": "Filtras",
       "muteAudio": "Nutildyti garsą", "record": "Įrašyti garsą", "rec": "Įr.", "buffer": "Garso buferis",
       "colours": "Spalvos", "range": "Ruožas", "floor": "Pagrindas", "autoRange": "Auto lygis", "zoomOut": "Tolinti", "zoomIn": "Artinti", "wholeSpan": "Visas ruožas", "around": "Aplink",
@@ -92,7 +92,7 @@
       "audio.listen": "Hören", "audio.stop": "Stopp", "audio.mute": "Stumm", "audio.unmute": "Ton an", "audio.volume": "Lautstärke", "audio.level": "Signalpegel",
       "sec.receiver": "Empfänger", "sec.listen": "Hören", "sec.display": "Anzeige",
       "mode": "Modus", "tuning": "Abstimmung", "step": "Schritt", "enterFreq": "Frequenz eingeben...",
-      "bandwidth": "Bandbreite", "squelch": "Rauschsperre", "open": "offen", "agc": "AGC", "gain": "Verstärkung", "deemph": "De-Emphase",
+      "bandwidth": "Bandbreite", "tone": "Ton", "tone.off": "Aus", "tone.tip": "Der CTCSS-Ton (Hz) oder DCS-Code (D...), der die Rauschsperre öffnet", "squelch": "Rauschsperre", "open": "offen", "agc": "AGC", "gain": "Verstärkung", "deemph": "De-Emphase",
       "filter.narrow": "Schmal", "filter.normal": "Normal", "filter.wide": "Breit", "filter": "Filter",
       "muteAudio": "Ton stumm", "record": "Audio aufnehmen", "rec": "Aufn.", "buffer": "Audiopuffer",
       "colours": "Farben", "range": "Bereich", "floor": "Boden", "autoRange": "Auto-Pegel", "wholeSpan": "Ganzer Bereich", "around": "Umgebung",

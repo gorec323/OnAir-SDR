@@ -3,6 +3,7 @@
 
 // HFDL nearby ground stations (hfdl_stations.h): the opt-in background fetch of the hfdl.observer list with its cache, the position, the Nearby
 // view (nearest first: distance, bearing, the active frequencies as tune buttons, when each list was updated, live or squitter) and the tune.
+#include "dect2/common/incognito.h"
 #include "hfdl_stations.h"
 #include "app.h"
 #include "ui/theme.h"
@@ -23,10 +24,8 @@
 #include <mutex>
 #include <sstream>
 #include <thread>
+#include "dect2/common/version.h"
 
-#ifndef ONAIR_VERSION
-#define ONAIR_VERSION "dev"
-#endif
 
 namespace hfdlst {
 
@@ -83,7 +82,7 @@ void saveCacheIfDirty() {
         F.cacheDirty = false;
         text.swap(F.cacheText); t = F.fetchedSec;
     }
-    std::ofstream f(cachePath(), std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(cachePath(), std::ios::binary | std::ios::trunc);
     f << (long long)t << "\n" << text;
 }
 
@@ -94,7 +93,7 @@ void startFetch() {
     std::string url = plat::prefs().getS("hfdlLiveUrl", kDefaultUrl);
     if (url.empty()) url = kDefaultUrl;
     { std::lock_guard<std::mutex> lk(F.mu); F.triedSec = nowUnix(); }
-    const std::string ua = std::string("OnAir/") + ONAIR_VERSION + " (HFDL ground-station list; +https://github.com/adswill/OnAir)";
+    const std::string ua = std::string("OnAir/") + ONAIR_VERSION + " (HFDL ground-station list; +https://github.com/adswill/OnAir-SDR)";
     std::thread([url, ua] {
         Feed& G = feed();
         const plat::HttpResult r = plat::httpRequest("GET", url, "", ua, 15);
@@ -235,7 +234,7 @@ void panel(App& a) {
     if (ImGui::Checkbox("Live list from hfdl.observer##hfdllive", &on)) { plat::prefs().setB("hfdlLiveOn", on); plat::prefs().flush(); }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Off (default): only the squitters this receiver hears. On: OnAir asks hfdl.observer for its list of active ground-station\n"
+        ImGui::SetTooltip("Off (default): only the squitters this receiver hears. On: OnAir SDR asks hfdl.observer for its list of active ground-station\n"
                           "frequencies (one HTTPS request at most every few minutes, only while this view is open or a band choice is automatic).\n"
                           "The site sees your IP address and the app version, nothing else. Also in Settings > Privacy. Off in Offline mode.");
     ImGui::SameLine(0, 14 * gUi);
@@ -260,7 +259,7 @@ void panel(App& a) {
         double la, lo;
         if (!gPosBuf[0] || parsePos(gPosBuf, la, lo)) plat::prefs().setS("hfdlMyPos", gPosBuf);
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Where to measure the distances from: a locator (KL55) or coordinates (25.2, 55.3).\nEmpty: the station location (View > Map).");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Where to measure the distances from: a locator (KL55) or coordinates (25.2, 55.3).\nEmpty: the station location (Decode > Map).");
     if (gPosBuf[0]) { double la, lo; if (!parsePos(gPosBuf, la, lo)) { ImGui::SameLine(); ImGui::TextColored(ImVec4(1, 0.6f, 0.3f, 1), "not a position"); } }
 
     const auto n = nearby(a);

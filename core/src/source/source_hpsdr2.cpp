@@ -161,7 +161,7 @@ sock_t openUdp(int& port, bool bindEphemeral) {
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(s, (const sockaddr*)&a, sizeof a) != 0) { sockClose(s); return kBadSock; }
+    if (dect2::netgate::bind(s, (const sockaddr*)&a, sizeof a) != 0) { sockClose(s); return kBadSock; }
     sockaddr_in got{};
     socklen_t gl = sizeof got;
     if (getsockname(s, (sockaddr*)&got, &gl) == 0) port = ntohs(got.sin_port);
@@ -194,7 +194,7 @@ bool resolveHost(const std::string& host, int port, sockaddr_in& out) {
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_DGRAM;
     addrinfo* res = nullptr;
-    if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) return false;
+    if (dect2::netgate::resolve(host.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) return false;
     memcpy(&out, res->ai_addr, sizeof out);
     freeaddrinfo(res);
     return true;
@@ -301,7 +301,7 @@ protected:
         stSock_ = openUdp(sp, true);
         ddcSock_ = openUdp(dp, true);
         if (stSock_ == kBadSock || ddcSock_ == kBadSock) {
-            DIAG_ERROR(481938, "OnAir could not open the UDP ports it needs to receive from the OpenHPSDR radio, so it is not opened.");
+            DIAG_ERROR(481938, "OnAir SDR could not open the UDP ports it needs to receive from the OpenHPSDR radio, so it is not opened.");
             err = "cannot open a UDP port to receive from the radio";
             closeSockets();
             openFailure_ = OpenFailure::Final;

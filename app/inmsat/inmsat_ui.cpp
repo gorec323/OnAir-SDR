@@ -6,6 +6,7 @@
 // recording, the user-installed codec). One Auto button restarts the search; the CPU budget and the Inmarsat-C switch are under Advanced.
 // What the mode does and does not decode is said on the Voice tab and in docs/INMARSAT.md. See docs/INMARSAT-REVAMP.md.
 #include "../adsb/adsb_map.h"
+#include "../ui/typography.h"
 #include "../codec/speech_codec_ui.h"
 #include "../panels/picsave_ui.h"
 #include "app.h"
@@ -407,11 +408,11 @@ void mapCanvas(App& a, ImVec2 size) {
         ImGui::PushTextWrapPos(420 * gUi);
         ImGui::TextUnformatted("Where the aircraft are");
         ImGui::Separator();
-        ImGui::TextWrapped("%s", "The Aero P channels OnAir decodes are the ground-to-aircraft direction: log-ons, ACARS and ADS-C requests sent to the aircraft. An aircraft's own ADS-C position reports travel on the R and T channels (1626 to 1660 MHz), which a ground receiver does not hear. So an aircraft gets a position only when a message sent to it carries one (a POS, label 16 / 20 or weather text with a position); many hours with aircraft listed and no position is normal, not broken.");
+        ImGui::TextWrapped("%s", "The Aero P channels OnAir SDR decodes are the ground-to-aircraft direction: log-ons, ACARS and ADS-C requests sent to the aircraft. An aircraft's own ADS-C position reports travel on the R and T channels (1626 to 1660 MHz), which a ground receiver does not hear. So an aircraft gets a position only when a message sent to it carries one (a POS, label 16 / 20 or weather text with a position); many hours with aircraft listed and no position is normal, not broken.");
         ImGui::Spacing();
         ImGui::TextWrapped("%s", "An arrow points the way the aircraft was heading; a dot means no direction is known. The shade fades as the last position gets old (full for 5 minutes, faint after 40). The line behind it is its trail, the thin line ahead is the route in its last ADS-C report. Click an aircraft (or a row below) for its details and messages.");
         ImGui::Spacing();
-        ImGui::TextWrapped("%s", "Without network access the map shows coastlines and a latitude / longitude grid from the data built into OnAir. Log-on messages give an aircraft's ICAO address but no position. CPDLC position reports are not decoded yet. Unverified against a real capture: needs a user test.");
+        ImGui::TextWrapped("%s", "Without network access the map shows coastlines and a latitude / longitude grid from the data built into OnAir SDR. Log-on messages give an aircraft's ICAO address but no position. CPDLC position reports are not decoded yet. Unverified against a real capture: needs a user test.");
         ImGui::PopTextWrapPos();
         ImGui::EndPopup();
     }
@@ -530,7 +531,7 @@ void aircraftView(App& a) {
 void voiceView(App& a) {
     const dect2::InmsatTelemetry& t = a.rx.inmsat;
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", "Aero C channels carry circuit-mode voice (8400 bit/s OQPSK) from the ground station to the aircraft. OnAir finds the wide carriers that no data decoder holds, "
+    ImGui::TextDisabled("%s", "Aero C channels carry circuit-mode voice (8400 bit/s OQPSK) from the ground station to the aircraft. OnAir SDR finds the wide carriers that no data decoder holds, "
                               "demodulates them, descrambles and decodes the frames (framing as in JAERO, credited under Help > Credits) and gives the coded voice frames to the AMBE codec. "
                               "The codec is never shipped: you build the plug-in yourself (press ? for the steps). Without it the calls are still listed and their coded frames are saved. "
                               "Unencrypted traffic only. Needs a user test with a real capture: the framing was checked on a recorded call from JAERO's sample set and on synthetic signals.");
@@ -617,7 +618,7 @@ void tick(App& a) {
 
 void tuner(App&, bool&) {
     load();
-    if (ImGui::CollapsingHeader("Advanced##inmsat")) {
+    if (typo::collapsingHeader("Advanced##inmsat")) {
         ImGui::TextDisabled("CPU budget"); ImGui::SameLine(); ImGui::SetNextItemWidth(120 * gUi);
         float b = (float)S.budget;
         if (ImGui::SliderFloat("##inmbud", &b, 2.f, 24.f, "%.0f")) { S.budget = std::round(b); plat::prefs().setI("inmsatBudget", (long)S.budget); }
@@ -629,7 +630,7 @@ void tuner(App&, bool&) {
                 if (ImGui::Selectable(s.name, !strcmp(S.satChoice, s.name))) { snprintf(S.satChoice, sizeof S.satChoice, "%s", s.name); plat::prefs().setS("inmsatSat", s.name); }
             ImGui::EndCombo();
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", "Normally found automatically from the decoded system table, the carrier frequencies and where the satellite stands in your sky (set your location under View > Map). Choose one here to override it.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", "Normally found automatically from the decoded system table, the carrier frequencies and where the satellite stands in your sky (set your location under Decode > Map). Choose one here to override it.");
         if (ImGui::Checkbox("Voice (Aero C)##inmvoice", &S.voiceOn)) plat::prefs().setI("inmsatVoice", S.voiceOn ? 1 : 0);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", "Try the wide carriers that no data decoder holds as Aero C voice channels (costs 0.5 CPU units each).");
         if (ImGui::Checkbox("Inmarsat-C##inmc", &S.inmcOn)) plat::prefs().setI("inmsatInmc", S.inmcOn ? 1 : 0);

@@ -28,11 +28,11 @@ const char* qsoStateName(QsoState s) {
 
 // ---- Session ------------------------------------------------------------------------------------------------------------------------------
 void Session::setLocal(const std::string& call, const std::string& name, const std::string& info) {
-    call_ = upperCall(call); name_ = name; info_ = info.empty() ? "Running OnAir" : info;
+    call_ = upperCall(call); name_ = name; info_ = info.empty() ? "Running OnAir SDR" : info;
 }
 
 void Session::setInfo(const std::string& info) {
-    info_ = info.empty() ? "Running OnAir" : info;
+    info_ = info.empty() ? "Running OnAir SDR" : info;
     if (state_ == QsoState::Connected && send_) send_(false, peerIp_, peerAudio_, makeInfoPacket(info_));
 }
 
@@ -191,7 +191,7 @@ sock_t udpBind(const std::string& addr, int port, std::string& err) {
     a.sin_family = AF_INET;
     a.sin_port = htons((uint16_t)port);
     if (inet_pton(AF_INET, addr.c_str(), &a.sin_addr) != 1) a.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(s, (const sockaddr*)&a, sizeof a) != 0) {
+    if (dect2::netgate::bind(s, (const sockaddr*)&a, sizeof a) != 0) {
         sockClose(s);
         err = "UDP port " + std::to_string(port) + " is in use or not allowed";
         return kBadSock;
@@ -330,7 +330,7 @@ bool Client::proxyDirExchange(const std::string& host, int timeoutMs, const std:
         hints.ai_family = AF_INET;
         hints.ai_socktype = SOCK_STREAM;
         addrinfo* res = nullptr;
-        if (getaddrinfo(host.c_str(), nullptr, &hints, &res) != 0 || !res) { err = "cannot find the address " + host; return false; }
+        if (dect2::netgate::resolve(host.c_str(), nullptr, &hints, &res) != 0 || !res) { err = "cannot find the address " + host; return false; }
         char t[INET_ADDRSTRLEN] = {};
         inet_ntop(AF_INET, &((const sockaddr_in*)res->ai_addr)->sin_addr, t, sizeof t);
         freeaddrinfo(res);

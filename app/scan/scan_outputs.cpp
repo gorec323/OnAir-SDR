@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // the Scan tab and the Outputs tab (network tuner, files, UDP)
+#include "dect2/net/netgate.h"
 #include "../app.h"
 #include "../state/results_export.h"
 #include <random>
@@ -11,7 +12,7 @@ void castPanel(App& a);   // cast_panel.cpp
 void scanDbHost(App& a, void (*inner)(App&));   // scan_db_ui.cpp: "Shared data" view and the share dialog around the scan tab
 
 static void scanTabMode(App& a);
-void scanTab(App& a) { if (!a.newUi) scannerButton(a); scanDbHost(a, scanTabMode); }
+void scanTab(App& a) { scanDbHost(a, scanTabMode); }
 
 static void scanTabMode(App& a) {
     if (const ModeUi* mu = modeUi(a.family)) { if (mu->scan) mu->scan(a); else { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Scanning is not available for this mode yet. Tune with the frequency field."); ImGui::PopTextWrapPos(); } return; }
@@ -330,7 +331,7 @@ void outputsTab(App& a) {
         { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Open the playlist in VLC or any IPTV app; /guide.xml has the programme guide. Plex and Jellyfin: add an HDHomeRun at that address."); ImGui::PopTextWrapPos(); }
         { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Without a key, anyone on your network can watch while \"share on the network\" is on."); ImGui::PopTextWrapPos(); }
     }
-    if (airplay::available()) {
+    if (airplay::available() && !dect2::netgate::active()) {   // incognito: no casting (castPanel says so)
         ImGui::Spacing();
         { ImGui::PushTextWrapPos(0); ImGui::TextColored(pal::heading(), "Cast to a TV (AirPlay)"); ImGui::PopTextWrapPos(); }
         const int sid = a.engine.player().selected();
@@ -364,7 +365,7 @@ void outputsTab(App& a) {
         if (st == airplay::State::Casting) { ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1), "casting"); ImGui::SameLine(); if (ImGui::SmallButton("stop casting")) airplay::stop(); }
         else if (st == airplay::State::Choosing) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("choose a device in the list..."); ImGui::PopTextWrapPos(); }
         else if (st == airplay::State::Failed) ImGui::TextColored(ImVec4(0.95f, 0.4f, 0.3f, 1), "%s", airplay::message().c_str());
-        { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Starting takes several seconds. The picture is H.264 or HEVC as broadcast; the sound is converted to AAC. OnAir plays on as usual: mute it here if you do not want it twice."); ImGui::PopTextWrapPos(); }
+        { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Starting takes several seconds. The picture is H.264 or HEVC as broadcast; the sound is converted to AAC. OnAir SDR plays on as usual: mute it here if you do not want it twice."); ImGui::PopTextWrapPos(); }
     }
     castPanel(a);
 }

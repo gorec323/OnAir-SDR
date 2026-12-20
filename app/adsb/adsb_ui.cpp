@@ -10,7 +10,6 @@
 #include "ui/streamer.h"
 #include "ui/kit/kit.h"
 #include "ui/kit/mode_frame.h"
-#include "ui/kit/mode_panel.h"
 void vdl2NoteAdsb(const dect2::AdsbTelemetry& t);   // vdl2_ui.cpp: VDL2 links its aircraft to what ADS-B heard
 
 using namespace adsbui;
@@ -195,8 +194,7 @@ void tab(App& a) {
     // the readout beside the map and radar; beside the table only once an aircraft is picked (its ACARS messages are in it)
     const bool picked = S.sel != 0xFFFFFFFFu;
     // a narrow panel gives the whole width to the map or radar until an aircraft is picked: a readout squeezed to a third of it helps nobody
-    const bool pane = a.layoutUnified ? ((S.viewMode == 0 || S.viewMode == 1 || S.viewMode == 2) && picked)   // Unified: the readout appears with the first pick, until then the map has the width
-                                      : (((S.viewMode == 0 || S.viewMode == 2) && (W >= 640 * gUi || picked)) || (S.viewMode == 1 && picked));
+    const bool pane = (S.viewMode == 0 || S.viewMode == 1 || S.viewMode == 2) && picked;   // the readout appears with the first pick, until then the map has the width
     ImGui::BeginChild("##adsb_l", ImVec2(pane ? W - dw - 8 * gUi : W, H));
     if (S.viewMode == 0) mapView(a, ImGui::GetContentRegionAvail());
     else if (S.viewMode == 1) aircraftTable(a, false);
@@ -216,20 +214,6 @@ void tab(App& a) {
         detail(a);
         ImGui::EndChild();
     }
-}
-
-// Simple view: the aircraft table and the map side by side; the readout of a picked aircraft as a third pane
-void command(App& a) {
-    kit::modeHeader({11, "ADS-B", live(a) ? 1 : a.engine.running() ? 2 : 0, -1000.f, a.freqMhz * 1e6});
-    filterBar(a);
-    const bool picked = S.sel != 0xFFFFFFFFu;
-    if (picked)
-        modepanel::panes({{"##adsbcmdt", tr("Aircraft"), [&a] { aircraftTable(a, false); }, 1.3f, 240.f},
-                          {"##adsbcmdm", tr("Map"), [&a] { mapView(a, ImGui::GetContentRegionAvail()); }, 1.2f, 260.f},
-                          {"##adsbcmdd", tr("Selected"), [&a] { detail(a); }, 0.9f, 220.f}}, 300.f);
-    else
-        modepanel::panes({{"##adsbcmdt", tr("Aircraft"), [&a] { aircraftTable(a, false); }, 1.3f, 240.f},
-                          {"##adsbcmdm", tr("Map"), [&a] { mapView(a, ImGui::GetContentRegionAvail()); }, 1.2f, 260.f}}, 330.f);
 }
 
 void list(App& a) {
@@ -356,7 +340,7 @@ void tuner(App& a, bool& retune) {
         ImGui::BeginDisabled();
         ImGui::Selectable("978 MHz  UAT (US only)", false);
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("UAT is a separate system used by small aircraft in the US below 18,000 ft (FSK, not Mode S). OnAir does not decode it yet.");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("UAT is a separate system used by small aircraft in the US below 18,000 ft (FSK, not Mode S). OnAir SDR does not decode it yet.");
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Europe, the US and the rest of the world all send ADS-B on 1090 MHz (1090ES). The US has a second system, UAT on 978 MHz, which is not decoded yet.");
@@ -432,7 +416,6 @@ const ModeUi kAdsbUi = {
     .synth = synth,
     .tick = tick,
     .meters = meters,
-    .command = command,
 };
 
 // The receiver's position, shared by every screen that needs one (ADS-B ranges, the pass planner): the ADS-B antenna position

@@ -88,7 +88,7 @@ struct TxService {
     int uepIndex = -1;                  // 0..63: UEP (short form, table 6 of EN 300 401) instead of EEP; bitrate must be the table's
 };
 struct TxConfig {
-    std::string ensembleLabel = "OnAir DAB";
+    std::string ensembleLabel = "OnAir SDR DAB";
     uint16_t eid = 0xCE15;
     std::vector<TxService> services;    // empty: defaultServices()
     double snrDb = 200, cfoHz = 0, sroPpm = 0;
@@ -115,7 +115,7 @@ struct TxConfig {
     struct RawFig { int type = 0; std::vector<uint8_t> data; };
     std::vector<RawFig> extraFigs;
 };
-// 1 "OnAir Tones 1" DAB+ 48 kHz 1 kHz / 3 kHz, 48 kbit/s; 2 "OnAir Tones 2" DAB+ 32 kHz 2 kHz / 500 Hz, 32 kbit/s; 3 "OnAir Melody" DAB+ 48 kHz, 64 kbit/s;
+// 1 "OnAir SDR Tone 1" DAB+ 48 kHz 1 kHz / 3 kHz, 48 kbit/s; 2 "OnAir SDR Tone 2" DAB+ 32 kHz 2 kHz / 500 Hz, 32 kbit/s; 3 "OnAir SDR Melody" DAB+ 48 kHz, 64 kbit/s;
 // 4 "OnAir MP2" DAB 48 kHz 1.5 kHz / 750 Hz, 128 kbit/s (left out when libavcodec has no MP2 encoder)
 std::vector<TxService> defaultServices();
 // 5 "OnAir TV": a DMB television service (data service, 32-bit SId) of 408 kbit/s, EEP 3-A: colour bars with a square moving across, 176 x 144

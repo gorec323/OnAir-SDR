@@ -7,7 +7,6 @@
 #include "dect2/common/time_fmt.h"
 #include "app.h"
 #include "ease/ease_ui.h"
-#include "ui/kit/mode_panel.h"
 #include "ui/kit/mode_frame.h"
 #include "ui/kit/session_list.h"
 #include "voice/voice_monitor_ui.h"
@@ -57,13 +56,13 @@ void codecHelp(const App& a) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("What the M17 voice needs");
     if (ImGui::BeginPopup("##m17codechelp")) {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
-        ImGui::TextUnformatted("M17 voice is Codec 2 (3200 or 1600 bit/s). OnAir ships Codec 2 as the library libcodec2 next to the program, and decodes the voice through it: nothing to install.");
+        ImGui::TextUnformatted("M17 voice is Codec 2 (3200 or 1600 bit/s). OnAir SDR ships Codec 2 as the library libcodec2 next to the program, and decodes the voice through it: nothing to install.");
         ImGui::Spacing();
         ImGui::TextDisabled("%s", dect2::m17Codec2InstallHint());
         ImGui::Spacing();
         std::string path;
         if (dect2::m17Codec2Available(&path)) ImGui::TextColored(pal::okGreen(), "found: %s", path.c_str());
-        else ImGui::TextColored(pal::warnAmber(), "not found (this copy of OnAir came without it): callsigns, text and positions are shown, without sound");
+        else ImGui::TextColored(pal::warnAmber(), "not found (this copy of OnAir SDR came without it): callsigns, text and positions are shown, without sound");
         (void)a;
         ImGui::PopTextWrapPos();
         ImGui::EndPopup();
@@ -328,16 +327,6 @@ void summary(const App& a, std::string& l1, std::string& l2) {
 
 } // namespace
 
-// Simple view: the voice strip, then what is on air, the activity and the map side by side
-static void command(App& a) {
-    load();
-    voiceBar(a);
-    kit::modeHeader({31, "M17", live(a) ? 1 : a.engine.running() ? 2 : 0, -1000.f, a.freqMhz * 1e6});
-    modepanel::panes({{"##m1cnow", tr("On air"), [&a] { nowView(a); }, 0.9f, 220.f},
-                      {"##m1cact", tr("Activity"), [&a] { activityView(a); }, 1.4f, 240.f},
-                      {"##m1cmap", tr("Map"), [&a] { mapView(a); }, 1.2f, 260.f}}, 300.f);
-}
-
 extern const ModeUi kM17Ui;
 const ModeUi kM17Ui = {
     .sideTitle = "STATIONS",
@@ -349,5 +338,4 @@ const ModeUi kM17Ui = {
     .status = status,
     .summary = summary,
     .tick = tick,
-    .command = command,
 };

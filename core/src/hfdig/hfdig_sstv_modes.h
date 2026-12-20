@@ -58,7 +58,7 @@ inline std::vector<Spec> buildTable() {
     pd(93, "PD50", 320, 256, 91.520);
     pd(99, "PD90", 320, 256, 170.240);
     pd(95, "PD120", 640, 496, 121.600);
-    pd(97, "PD180", 640, 496, 183.040);
+    pd(96, "PD180", 640, 496, 183.040);
     // Wraase SC2-180: sync 5.5225, porch 0.5 (1500), red, green, blue 235 ms each
     t.push_back({{55, "Wraase SC2-180", 320, 256, 5.5225 + 0.5 + 3 * 235.0, 5.5225}, Kind::Seq, 0, 256,
                  {{6.0225, 235, 320, kR}, {241.0225, 235, 320, kG}, {476.0225, 235, 320, kB}}, {}});
@@ -72,6 +72,28 @@ inline std::vector<Spec> buildTable() {
     // table "Formats of slow-scan TV transmission"; the sync-plus-scan sums fit the line periods (checked against QSSTV's and slowrx's Robot tables).
     t.push_back({{2, "Robot 8 B&W", 160, 120, 60000.0 / 900, 10.0}, Kind::RobotBW, 0, 120, {{60000.0 / 900 - 56.0, 56, 160, kY}}, {}});
     t.push_back({{6, "Robot 12 B&W", 160, 120, 100.0, 7.0}, Kind::RobotBW, 0, 120, {{7, 93, 160, kY}}, {}});
+    // Robot Color 12 (VIS 0) and Robot Color 24 (VIS 4), 160 x 120: SSTV Handbook ch. 5, "Formats of slow-scan TV transmission" (YCrCb, 12 s / 24 s,
+    // 600 / 300 lpm). Line period = 60000 / lpm: 100 ms and 200 ms (12 s / 120 lines, 24 s / 120 lines). They are Robot 36 and Robot 72 at half size
+    // with the Robot colour tones: separator 4.5 ms (1500 Hz; Robot 12: 1500 even / 2300 odd), porch 1.5 ms (1900 Hz), chroma at half the Y length.
+    // Robot 12 (4:2:0, as Robot 36): sync 7 (as Robot 12 B&W), porch 3, Y 56 ms, separator 4.5, porch 1.5, chroma 28 ms: 7 + 3 + 56 + 6 + 28 = 100.
+    // Robot 24 (4:2:2, as Robot 72): sync 9, porch 3, Y 88 ms, separator 4.5, porch 1.5, V 44 ms, separator 4.5 (2300), porch 1.5, U 44 ms:
+    // 9 + 3 + 88 + 6 + 44 + 6 + 44 = 200. The Y scan is 160 px, each chroma scan 80 px (shared by two pixels).
+    t.push_back({{0, "Robot 12", 160, 120, 100.0, 7.0}, Kind::Robot36, 0, 120,
+                 {{10, 56, 160, kY}, {72, 28, 80, kRY}}, {{66, 4.5, -1}, {70.5, 1.5, 1900}}});
+    t.push_back({{4, "Robot 24", 160, 120, 200.0, 9.0}, Kind::Robot72, 0, 120,
+                 {{12, 88, 160, kY}, {106, 44, 80, kRY}, {156, 44, 80, kBY}},
+                 {{100, 4.5, 1500}, {104.5, 1.5, 1900}, {150, 4.5, 2300}, {154.5, 1.5, 1900}}});
+    // Verified against slowrx modespec.c (windytan; VIS map, PD pixel times 0.382/0.286 ms x width), QSSTV sstvparam.cpp (ON4QZ; VIS incl. parity) and the SSTV Handbook ch. 5 (M3 36, M4 32, S3 52, S4 48; 57/29/55/36 s, 128 lines). Numbers only, no code copied.
+    // Added in 5.2, appended so the table indices above stay as they were. PD160, PD240, PD290 (Barber: PD line = 20 sync + 2.08 porch + 4 scans):
+    pd(98, "PD160", 512, 400, 195.584);
+    pd(97, "PD240", 640, 496, 244.480);
+    pd(94, "PD290", 800, 616, 228.800);
+    // Martin M3 (VIS 36) and M4 (VIS 32): the M1 and M2 line timings with 128 lines (Barber, MMSSTV)
+    t.push_back(t[2]); t.back().info.vis = 36; t.back().info.name = "Martin M3"; t.back().info.height = 128; t.back().totalLines = 128;
+    t.push_back(t[3]); t.back().info.vis = 32; t.back().info.name = "Martin M4"; t.back().info.height = 128; t.back().totalLines = 128;
+    // Scottie S3 (VIS 52) and S4 (VIS 48): the S1 and S2 line timings with 128 lines
+    t.push_back(t[4]); t.back().info.vis = 52; t.back().info.name = "Scottie S3"; t.back().info.height = 128; t.back().totalLines = 128;
+    t.push_back(t[5]); t.back().info.vis = 48; t.back().info.name = "Scottie S4"; t.back().info.height = 128; t.back().totalLines = 128;
     return t;
 }
 

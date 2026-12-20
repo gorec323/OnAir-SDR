@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The Ham view's logbook, awards and contest screens: see ham_ops_ui.h.
+#include "dect2/common/incognito.h"
 #include "ham_ops_ui.h"
 #include "ham_station_ui.h"
 #include "../platform/platform.h"
@@ -30,7 +31,7 @@ std::string readFile(const std::string& p, bool& ok) {
     return ss.str();
 }
 bool writeFile(const std::string& p, const std::string& s) {
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    dect2::SaveStream f(p, std::ios::binary | std::ios::trunc);
     f << s;
     return (bool)f;
 }
@@ -210,7 +211,7 @@ void hamCountryUi() {
     HamOps& o = hamOps();
     ImGui::TextUnformatted(o.ctyPath.empty() ? tr("Built-in country table (about 200 entities)") : o.ctyPath.c_str());
     ImGui::TextDisabled("%zu %s, %zu %s%s%s", o.dxcc.entities().size(), tr("entities"), o.dxcc.prefixCount(), tr("prefixes"), o.ctyInfo.empty() ? "" : ", ", o.ctyPath.empty() ? "" : o.ctyInfo.c_str());
-    ImGui::TextWrapped("%s", tr("A country file (cty.dat, wl_cty.dat) from country-files.com gives every DXCC entity with its CQ and ITU zone. Thanks to Jim Reisert AD1C and the country-files.com team. OnAir does not bundle it: load one you have, or press Download (only on your click)."));
+    ImGui::TextWrapped("%s", tr("A country file (cty.dat, wl_cty.dat) from country-files.com gives every DXCC entity with its CQ and ITU zone. Thanks to Jim Reisert AD1C and the country-files.com team. OnAir SDR does not bundle it: load one you have, or press Download (only on your click)."));
     if (ImGui::Checkbox(tr("Show country and zone in decoded messages"), &o.ctyInMsg)) { plat::basePrefs().setB("ham.ctyInMsg", o.ctyInMsg); plat::basePrefs().flush(); }
     std::string err;
     if (ImGui::Button(tr("Load file..."))) {
@@ -242,10 +243,10 @@ void hamCountryUi() {
                     const std::string t = readCapped(tmp, rd, err);
                     ham::DxccDb probe;
                     if (!rd || !probe.loadCty(t, m)) { ok = false; if (m.empty()) m = "the download is not a country file"; }
-                    else { std::filesystem::rename(std::filesystem::u8path(tmp), std::filesystem::u8path(file), ec); if (ec) { ok = false; m = "cannot save the file"; } }
+                    else { dect2::saveRename(std::filesystem::u8path(tmp), std::filesystem::u8path(file), ec); if (ec) { ok = false; m = "cannot save the file"; } }
                 }
             } else m = "the download did not work (no network?)";
-            if (!ok) { std::error_code ec; std::filesystem::remove(std::filesystem::u8path(tmp), ec); }
+            if (!ok) { std::error_code ec; dect2::saveRemove(std::filesystem::u8path(tmp), ec); }
             std::lock_guard<std::mutex> lk(dl->m);
             dl->running = false; dl->done = true; dl->ok = ok; dl->msg = m;
         }).detach();

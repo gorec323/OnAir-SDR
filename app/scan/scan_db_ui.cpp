@@ -5,6 +5,7 @@
 // the issue filled in) and the "Shared data" view (a country's channels by city, which of them the last scan found). Nothing is sent by the
 // app; downloads happen only after a yes. The files live in github.com/adswill/OnAir-channels; DECT2_CHANNELDB_URL replaces the address
 // (a folder or file:// address works too, for tests). Core part: core/src/channels/channel_db.cpp.
+#include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
 #include "../app.h"
 #include "dect2/channels/channel_db.h"
@@ -131,8 +132,8 @@ JobP fetchText(const std::string& rel, bool refresh) {
             if (!ok) {
                 const std::string tmp = cache.empty() ? std::string() : cache + ".part";
                 if (!tmp.empty() && plat::fetchUrl(base + "/" + rel, tmp, "OnAir") && readAll(tmp, j->text)) {
-                    fs::rename(u8(tmp), u8(cache), ec); ok = true;
-                } else { j->err = "could not download it"; if (!tmp.empty()) fs::remove(u8(tmp), ec); }
+                    dect2::saveRename(u8(tmp), u8(cache), ec); ok = true;
+                } else { j->err = "could not download it"; if (!tmp.empty()) dect2::saveRemove(u8(tmp), ec); }
             }
         }
         j->state = ok ? 1 : 2;
@@ -310,7 +311,7 @@ void sharedView(App& a) {
         else vw.country = countryIndex(plat::prefs().getS("scanDbCountry", ""));
     }
     static std::vector<std::string> countries = countryItems();
-    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Channels other OnAir users received, by country and city (%s). Public list at github.com/%s.", mode.c_str(), kRepoName); ImGui::PopTextWrapPos(); }
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("Channels other OnAir SDR users received, by country and city (%s). Public list at github.com/%s.", mode.c_str(), kRepoName); ImGui::PopTextWrapPos(); }
     if (filterCombo("country##sd", vw.country >= 0 ? countries[(size_t)vw.country].c_str() : "choose a country", countries, vw.country, vw.flt, sizeof vw.flt, 320 * gUi)) { vw.consent = false; vw.job.reset(); vw.rows.clear(); vw.shownFor.clear(); }
     ImGui::SameLine();
     bool ask = plat::prefs().getB("scanDbAsk", true);
@@ -446,7 +447,7 @@ bool shareChannelAt(App& a, double mhz, bool apply) {
     return true;
 }
 
-// Tools > Shared channel list: the Scan tab, on the shared channels (only in the modes that have a scan).
+// Receive > Shared channel list: the Scan tab, on the shared channels (only in the modes that have a scan).
 bool sharedChannelsAvailable(App& a) { return modeFolder(a)[0] != 0; }
 void openSharedChannels(App& a) { if (!sharedChannelsAvailable(a)) return; vw.sub = 1; gForceTab = "Scan"; }
 

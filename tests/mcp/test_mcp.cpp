@@ -8,11 +8,13 @@
 #include "../../core/src/net/tcp_client.h"
 #include "../../server/server_config.h"
 #include "../../server/server_host.h"
+#include "../../core/src/mcp/mcp_internal.h"
 #include "dect2/mcp/mcp.h"
 #include "dect2/net/remote_api.h"
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <sstream>
 #include <thread>
 using namespace dect2;
@@ -400,6 +402,71 @@ static void testActivityAndLimits(ServerHost& host, Server& s) {
     (void)host;
 }
 
+// ---------------------------------------------------------------- a recording the assistant started stops by itself
+static void testRecordingLimit(ServerHost& host, Server& s, const std::string& recDir) {
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    (void)host;
+    c.call("start_receiver", obj(), &err, &txt);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    c.call("start_recording", obj().setStr("kind", "iq").setNum("max_seconds", 0.5), &err, &txt);
+    CHECK(err && txt.find("1 to 3600") != std::string::npos, "max_seconds is validated: %s", txt.c_str());
+    Json r = c.call("start_recording", obj().setStr("kind", "iq").setNum("max_seconds", 1), &err, &txt);
+    CHECK(!err && r.numOr("stops_by_itself_after_s", 0) == 1, "start_recording says when it stops: %s", txt.c_str());
+    const Json* rec = r.get("recording");
+    CHECK(rec && !rec->has("path") && rec->strOr("file").find_first_of("/\\") == std::string::npos && !rec->strOr("file").empty(),
+          "the recording is named, its folder is not shown: %s", txt.c_str());
+    c.call("start_recording", obj().setStr("kind", "iq"), &err, &txt);
+    CHECK(err && txt.find(recDir) == std::string::npos && txt.find_first_of("/\\") == std::string::npos, "a second start names no folder: %s", txt.c_str());
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+    r = c.call("get_recording_status", obj(), &err, &txt);
+    CHECK(!err && r.get("recording") && !r.get("recording")->boolOr("recording", true), "the recording stopped by itself after max_seconds: %s", txt.c_str());
+    bool logged = false;
+    for (const Activity& a : s.activity()) if (a.outcome.find("max_seconds reached") != std::string::npos) logged = true;
+    CHECK(logged, "the automatic stop is in the activity log");
+    std::error_code ec;
+    std::filesystem::remove_all(recDir, ec);
+}
+
+// At the size cap of one file the IQ recorder carries on in the next numbered one: the status keeps saying it records and counts all the files
+static void testRecordingCap(ServerHost& host, Server& s, const std::string& recDir) {
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    c.call("start_receiver", obj(), &err, &txt);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    host.engine().setRecordMaxBytes(1u << 20);   // 1 MiB: reached at once
+    c.call("start_recording", obj().setStr("kind", "iq").setNum("max_seconds", 60), &err, &txt);
+    CHECK(!err, "start_recording with a small size cap: %s", txt.c_str());
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    Json r = c.call("get_recording_status", obj(), &err, &txt);
+    const Json* rec = r.get("recording");
+    CHECK(!err && rec && rec->boolOr("recording", false) && !rec->has("stopped_by_itself"), "the recording carries on past the size cap: %s", txt.c_str());
+    CHECK(rec && rec->numOr("bytes", 0) > (1u << 20), "the status counts past one file: %s", txt.c_str());
+    const std::string file = rec ? rec->strOr("file") : std::string();
+    c.call("stop_recording", obj(), &err, &txt);
+    r = c.call("get_recording_status", obj(), &err, &txt);
+    const Json* last = r.get("recording") ? r.get("recording")->get("last") : nullptr;
+    std::error_code ec;
+    const std::string stem = std::filesystem::path(file).stem().string(), ext = std::filesystem::path(file).extension().string();
+    uint64_t onDisk = 0;   // after the stop: the files are closed
+    for (const auto& e : std::filesystem::directory_iterator(recDir, ec))
+        if (e.path().filename().string().rfind(stem, 0) == 0 && e.path().extension().string() == ext) onDisk += e.file_size(ec);
+    CHECK(last && !last->has("stopped_by_itself") && (double)onDisk == last->numOr("bytes", -1), "the reported size is that of all the files (%llu bytes): %s", (unsigned long long)onDisk, txt.c_str());
+    host.engine().setRecordMaxBytes(0);
+    c.call("start_recording", obj().setStr("kind", "iq").setNum("max_seconds", 60), &err, &txt);
+    r = c.call("get_recording_status", obj(), &err, &txt);
+    CHECK(!err && r.get("recording") && r.get("recording")->boolOr("recording", false) && !r.get("recording")->has("stopped_by_itself"),
+          "a new recording runs normally after a split one: %s", txt.c_str());
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    c.call("stop_recording", obj(), &err, &txt);
+    r = c.call("get_recording_status", obj(), &err, &txt);
+    last = r.get("recording") ? r.get("recording")->get("last") : nullptr;
+    CHECK(last && !last->has("stopped_by_itself") && last->numOr("seconds", 0) > 0, "a recording ended by stop_recording has no stopped_by_itself: %s", txt.c_str());
+    std::filesystem::remove_all(recDir, ec);
+}
+
 static void testTxSwitch(ServerHost& host) {
     Options o;
     o.allowTx = true;
@@ -504,6 +571,255 @@ static void testHttp(Server& s) {
     srv.configure(RemoteApiConfig{});
 }
 
+// ---------------------------------------------------------------- the radio's DC spike is not a signal
+// A host whose spectrum is flat noise with a HackRF-like DC spike (about 4 kHz wide, 50 dB) on the centre, optionally a station elsewhere or a
+// wide one on the centre, and whose decoder says it is locked (an FM decoder does lock onto the spike).
+struct DcHost : RemoteApiHost {
+    bool station = false, wideOnCentre = false;
+    std::string statusJson() override { return "{\"running\":true,\"frequencyHz\":438600000,\"sampleRateHz\":4000000,\"family\":7,\"mode\":\"FM broadcast\"}"; }
+    std::string devicesJson() override { return "[]"; }
+    std::string modesJson() override { return "[]"; }
+    std::string telemetryJson(uint64_t& seq) override { seq = 1; return "{\"locked\":true,\"snrDb\":42}"; }
+    std::string spectrumJson(int bins, uint64_t& seq) override {
+        seq = 1;
+        const int n = bins > 0 ? bins : 512;
+        std::string d;
+        for (int i = 0; i < n; i++) {
+            double v = -85 + 0.5 * std::sin(i * 1.7);
+            if (std::abs(i - n / 2) <= 0 || i == n / 2 - 1) v = -35;            // the spike: two bins of 7.8 kHz at 512 bins
+            if (station && i >= n / 5 && i <= n / 5 + 2) v = -60;              // a narrow station about 1.2 MHz below the centre
+            if (wideOnCentre && std::abs(i - n / 2) <= 16) v = -40;            // a 250 kHz wide station tuned onto the centre
+            d += (i ? "," : "") + std::to_string(v);
+        }
+        return "{\"centerHz\":438600000,\"sampleRateHz\":4000000,\"rmsDbfs\":-32,\"clipFraction\":0,\"dbfs\":[" + d + "]}";
+    }
+    bool start(int, std::string&) override { return true; }
+    bool stop(std::string&) override { return true; }
+    bool setMode(int, const std::string&, std::string&) override { return true; }
+    bool setFrequencyHz(double, std::string&) override { return true; }
+    bool setSampleRateHz(double, std::string&) override { return true; }
+    bool setGainDb(double, std::string&) override { return true; }
+};
+
+static void testDcSpike() {
+    CHECK(dcSpikeAt(0, 4400, 4e6) && dcSpikeAt(3e3, 2e3, 4e6), "a narrow line on the centre is the DC spike");
+    CHECK(!dcSpikeAt(0, 15e3, 4e6), "a 15 kHz signal on the centre is not the spike");
+    CHECK(!dcSpikeAt(25e3, 2e3, 4e6), "a narrow line 25 kHz off the centre is not the spike");
+    CHECK(std::fabs(dcGuardHz(20e6) - 3 * 20e6 / 4096) < 1, "the guard follows the FFT bin at wide sample rates");
+
+    DcHost h;
+    Server s(h, nullptr);
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    Json r = c.call("get_spectrum", obj(), &err, &txt);
+    CHECK(!err && r.get("peaks") && r.get("peaks")->arr.empty(), "the DC spike is not listed as a peak: %s", txt.substr(0, 300).c_str());
+    CHECK(r.numOr("dc_spike_over_floor_db", 0) > 40, "the DC spike is reported apart: %s", txt.substr(0, 300).c_str());
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("DC spike") != std::string::npos && txt.find("No problem found") == std::string::npos,
+          "a lock with only the DC spike in view is called out: %s", txt.substr(0, 600).c_str());
+
+    h.station = true;
+    r = c.call("get_spectrum", obj(), &err, &txt);
+    CHECK(!err && r.get("peaks") && r.get("peaks")->arr.size() == 1 && std::fabs(r.get("peaks")->arr[0].numOr("frequency_mhz", 0) - 437.4) < 0.02,
+          "a real station is still a peak: %s", txt.substr(0, 300).c_str());
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("locked onto that") == std::string::npos, "with a station in view the DC hint is not given: %s", txt.substr(0, 600).c_str());
+
+    h.station = false;
+    h.wideOnCentre = true;
+    r = c.call("get_spectrum", obj(), &err, &txt);
+    CHECK(!err && r.get("peaks") && !r.get("peaks")->arr.empty() && !r.has("dc_spike_over_floor_db"),
+          "a wide station tuned onto the centre stays a signal: %s", txt.substr(0, 300).c_str());
+}
+
+// ---------------------------------------------------------------- the level in the mode's own channel
+// Meteor-M LRPT (150 kHz channel, the radio tuned 200 kHz above it) at 3 Msps: flat noise, the DC spike on the radio's centre, a narrow
+// interference line elsewhere in the window, and optionally the 120 kHz wide satellite signal in the channel. The decoder is not locked and
+// gives no SNR, as LRPT does before it locks.
+struct ChanHost : RemoteApiHost {
+    bool satellite = false;
+    double clip = 0;
+    int family = 61;
+    double freqHz = 137.9e6;
+    std::string statusJson() override {
+        return "{\"running\":true,\"frequencyHz\":" + std::to_string(freqHz) + ",\"sampleRateHz\":3000000,\"family\":" + std::to_string(family) + ",\"mode\":\"Meteor-M LRPT\"}";
+    }
+    std::string devicesJson() override { return "[]"; }
+    std::string modesJson() override { return "[]"; }
+    std::string telemetryJson(uint64_t& seq) override { seq = 1; return "{\"locked\":false,\"snrDb\":null}"; }
+    std::string spectrumJson(int bins, uint64_t& seq) override {
+        seq = 1;
+        const int n = bins > 0 ? bins : 512;
+        const double centre = 138.1e6, rate = 3e6, bin = rate / n;
+        std::string d;
+        for (int i = 0; i < n; i++) {
+            const double f = centre - rate / 2 + (i + 0.5) * bin;
+            double v = -85 + 0.5 * std::sin(i * 1.7);
+            if (std::fabs(f - centre) < bin) v = -55;                    // the DC spike
+            if (std::fabs(f - 137.5e6) < bin) v = -60;                   // a local interference line, 25 dB over the noise
+            if (satellite && std::fabs(f - 137.9e6) <= 60e3) v = -77;    // LRPT, 8 dB over the noise
+            d += (i ? "," : "") + std::to_string(v);
+        }
+        return "{\"centerHz\":138100000,\"sampleRateHz\":3000000,\"rmsDbfs\":-45,\"clipFraction\":" + std::to_string(clip) + ",\"dbfs\":[" + d + "]}";
+    }
+    bool start(int, std::string&) override { return true; }
+    bool stop(std::string&) override { return true; }
+    bool setMode(int, const std::string&, std::string&) override { return true; }
+    bool setFrequencyHz(double, std::string&) override { return true; }
+    bool setSampleRateHz(double, std::string&) override { return true; }
+    bool setGainDb(double, std::string&) override { return true; }
+};
+
+static void testChannelLevel() {
+    ChanHost h;
+    Server s(h, nullptr);
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    // empty channel, an interference line elsewhere: before, the health check found "no problem"
+    Json r = c.call("get_receiver_health", obj(), &err, &txt);
+    const Json* ch = r.get("channel");
+    CHECK(!err && ch && std::fabs(ch->numOr("frequency_mhz", 0) - 137.9) < 1e-6 && std::fabs(ch->numOr("width_khz", 0) - 150) < 0.1,
+          "health measures the mode's channel: %s", txt.substr(0, 400).c_str());
+    CHECK(ch && std::fabs(ch->numOr("level_over_floor_db", 99)) < 1 && ch->numOr("peak_over_floor_db", 99) < 3, "an empty channel is at the floor: %s", txt.substr(0, 400).c_str());
+    CHECK(txt.find("own channel") != std::string::npos && txt.find("No problem found") == std::string::npos,
+          "an empty channel is called out though the window has a signal: %s", txt.substr(0, 800).c_str());
+    r = c.call("get_decoder_state", obj(), &err, &txt);
+    CHECK(!err && r.get("channel") && r.get("channel")->numOr("level_over_floor_db", 99) < 1, "get_decoder_state has the channel level: %s", txt.substr(0, 400).c_str());
+    // a clipping input (a HackRF at 102 dB next to strong stations): the clipping hint, not a verdict on the channel
+    h.clip = 0.4;
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("clipping") != std::string::npos && txt.find("own channel") == std::string::npos, "no empty-channel hint while clipping: %s", txt.substr(0, 800).c_str());
+    h.clip = 0;
+
+    // the satellite in the channel
+    h.satellite = true;
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    ch = r.get("channel");
+    CHECK(!err && ch && ch->numOr("level_over_floor_db", 0) > 6 && ch->numOr("level_over_floor_db", 0) < 10, "a signal in the channel lifts its level: %s", txt.substr(0, 400).c_str());
+    CHECK(txt.find("own channel") == std::string::npos, "with a signal in the channel the hint is not given: %s", txt.substr(0, 800).c_str());
+
+    // no channel to measure: a mode without a width in the table, a channel outside the window
+    h.family = 7;
+    r = c.call("get_decoder_state", obj(), &err, &txt);
+    CHECK(!err && !r.has("channel"), "no channel for a mode without a channel width: %s", txt.substr(0, 300).c_str());
+    h.family = 61;
+    h.freqHz = 139.55e6;
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && !r.has("channel") && txt.find("own channel") == std::string::npos, "no channel at the edge of the window: %s", txt.substr(0, 300).c_str());
+}
+
+// ---------------------------------------------------------------- the HackRF's amplifier
+// A HackRF at a gain of g dB out of 102 without its amplifier, a weak signal in view, no lock.
+struct AmpHost : RemoteApiHost {
+    double gain = 102;
+    bool allowed = false, on = false;
+    std::string statusJson() override {
+        return "{\"running\":true,\"deviceKind\":\"hackrf\",\"frequencyHz\":137900000,\"sampleRateHz\":3000000,\"family\":7,\"gainDb\":" + std::to_string(gain) +
+               ",\"gainMinDb\":0,\"gainMaxDb\":" + (allowed ? "116" : "102") + ",\"ampAllowed\":" + (allowed ? "true" : "false") + ",\"ampOn\":" + (on ? "true" : "false") + "}";
+    }
+    std::string devicesJson() override { return "[]"; }
+    std::string modesJson() override { return "[]"; }
+    std::string telemetryJson(uint64_t& seq) override { seq = 1; return "{\"locked\":false}"; }
+    std::string spectrumJson(int bins, uint64_t& seq) override {
+        seq = 1;
+        const int n = bins > 0 ? bins : 512;
+        std::string d;
+        for (int i = 0; i < n; i++) d += std::string(i ? "," : "") + std::to_string(i == n / 4 ? -70.0 : -85 + 0.5 * std::sin(i * 1.7));
+        return "{\"centerHz\":138100000,\"sampleRateHz\":3000000,\"rmsDbfs\":-55,\"clipFraction\":0,\"dbfs\":[" + d + "]}";
+    }
+    bool start(int, std::string&) override { return true; }
+    bool stop(std::string&) override { return true; }
+    bool setMode(int, const std::string&, std::string&) override { return true; }
+    bool setFrequencyHz(double, std::string&) override { return true; }
+    bool setSampleRateHz(double, std::string&) override { return true; }
+    bool setGainDb(double, std::string&) override { return true; }
+};
+
+static void testHackrfAmp() {
+    AmpHost h;
+    Server s(h, nullptr);
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    Json r = c.call("get_status", obj(), &err, &txt);
+    CHECK(!err && r.has("ampAllowed") && r.has("ampOn") && !r.boolOr("ampOn", true), "get_status says whether the amplifier is allowed and on: %s", txt.c_str());
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("+14 dB amplifier") != std::string::npos && txt.find("not allowed") != std::string::npos && txt.find("No problem found") == std::string::npos,
+          "at the top of the gain without the amplifier the health check says so: %s", txt.substr(0, 800).c_str());
+    h.gain = 60;
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("amplifier") == std::string::npos, "with gain to spare there is no amplifier hint: %s", txt.substr(0, 600).c_str());
+    h.gain = 116; h.allowed = true; h.on = true;
+    r = c.call("get_receiver_health", obj(), &err, &txt);
+    CHECK(!err && txt.find("amplifier") == std::string::npos, "with the amplifier on there is no amplifier hint: %s", txt.substr(0, 600).c_str());
+}
+
+// A band plan answer follows the user's plan: in Poland (ITU region 1) 70 cm is 430-440 MHz and 429.52 MHz is no ham band; the US plan (region 2)
+// says 420-450 MHz. Before, every country's entry came in one list with no region, and the US one could be read as the answer.
+struct PlanHost : DcHost {
+    std::string plan;
+    std::string bandPlanId() override { return plan; }
+};
+
+static const Json* bandNamed(const Json* arr, const std::string& name, double startMhz) {
+    if (!arr || !arr->isArr()) return nullptr;
+    for (const Json& b : arr->arr)
+        if (b.strOr("band") == name && std::fabs(b.numOr("start_mhz", 0) - startMhz) < 1e-6) return &b;
+    return nullptr;
+}
+
+static void testBandPlan() {
+    PlanHost h;
+    Server s(h, nullptr);
+    Client c{s};
+    bool err = false;
+    std::string txt;
+    h.plan = "pl";
+    Json r = c.call("get_band_plan", obj().setNum("frequency_mhz", 429.52), &err, &txt);
+    const Json* plan = r.get("plan");
+    CHECK(!err && plan && plan->strOr("id") == "pl" && plan->numOr("itu_region", 0) == 1 && plan->strOr("chosen_by") == "settings",
+          "the user's plan is named: %s", txt.substr(0, 300).c_str());
+    CHECK(r.get("bands") && r.get("bands")->arr.empty() && !r.strOr("note").empty(), "429.52 MHz is in no band of the Polish plan, and the answer says so: %s",
+          txt.substr(0, 400).c_str());
+    const Json* us = bandNamed(r.get("other_plans"), "70 cm", 420);
+    CHECK(us && us->numOr("itu_region", 0) == 2, "the region 2 70 cm band is listed apart, with its region: %s", txt.substr(0, 600).c_str());
+    bool mixed = false;
+    if (const Json* o = r.get("other_plans"))
+        for (const Json& b : o->arr)
+            if (const Json* ids = b.get("plan_ids"))
+                for (const Json& i : ids->arr) if (i.str == "au" && b.numOr("itu_region", 0) != 3) mixed = true;
+    CHECK(!mixed, "a folded entry holds plans of one ITU region only: %s", txt.substr(0, 600).c_str());
+
+    r = c.call("get_band_plan", obj().setNum("frequency_mhz", 435.0), &err, &txt);
+    CHECK(!err && bandNamed(r.get("bands"), "70 cm", 430), "435 MHz is 70 cm (430-440) in the Polish plan: %s", txt.substr(0, 400).c_str());
+    CHECK(!bandNamed(r.get("other_plans"), "70 cm", 430) && bandNamed(r.get("other_plans"), "70 cm", 420),
+          "other_plans leaves out what the user's plan already says: %s", txt.substr(0, 800).c_str());
+
+    r = c.call("get_band_plan", obj().setNum("frequency_mhz", 429.52).setStr("plan", "us"), &err, &txt);
+    CHECK(!err && r.get("plan") && r.get("plan")->strOr("chosen_by") == "argument" && bandNamed(r.get("bands"), "70 cm", 420),
+          "plan picks another country's plan: %s", txt.substr(0, 400).c_str());
+    r = c.call("get_band_plan", obj().setNum("frequency_mhz", 100.0).setStr("plan", "GB"), &err, &txt);
+    CHECK(!err && r.get("plan") && r.get("plan")->strOr("id") == "gb", "a country code finds its plan: %s", txt.substr(0, 300).c_str());
+
+    h.plan = "none";
+    r = c.call("get_band_plan", obj().setNum("frequency_mhz", 435.0), &err, &txt);
+    const Json* r1 = bandNamed(r.get("bands"), "70 cm", 430);
+    CHECK(!err && !r.has("plan") && r1 && r1->numOr("itu_region", 0) == 1 && bandNamed(r.get("bands"), "70 cm", 420) && r.strOr("note").find("region") != std::string::npos,
+          "with no plan every plan's entry comes, each with its region: %s", txt.substr(0, 600).c_str());
+    CHECK(r1 && r1->get("plan_ids") && r1->get("plan_ids")->arr.size() > 5, "one band shared by many plans is one entry: %s", txt.substr(0, 600).c_str());
+    r = c.call("get_band_plan", obj().setNum("frequency_mhz", 435.0).setStr("plan", "xx"), &err, &txt);
+    CHECK(!err && r.strOr("note").find("not a built-in band plan") != std::string::npos, "an unknown plan is said so: %s", txt.substr(0, 400).c_str());
+
+    Json p = Json::object();
+    p.setStr("uri", "onair://bandplan/435");
+    h.plan = "pl";
+    r = c.rpc("resources/read", p);
+    const Json* ct = r.get("result") ? r.get("result")->get("contents") : nullptr;
+    CHECK(ct && ct->arr[0].strOr("text").find("\"chosen_by\":\"settings\"") != std::string::npos, "the band plan resource follows the user's plan too");
+}
+
 static void testSnippets() {
     const std::string d = snippetClaudeDesktop("/Applications/OnAir.app/Contents/MacOS/onair-server", "", "");
     Json j;
@@ -520,9 +836,15 @@ static void testSnippets() {
 int main() {
     testJson();
     testSnippets();
+    testDcSpike();
+    testChannelLevel();
+    testHackrfAmp();
+    testBandPlan();
     ConfigFile cfg;
     cfg.set("device", "test");
     cfg.set("mode", "fm");
+    const std::string recDir = (std::filesystem::temp_directory_path() / "onair-test-mcp-rec").string();   // never the user's recordings folder
+    cfg.set("rec_dir", recDir);
     ServerHost host(cfg);
     host.init();
     Options o;
@@ -531,6 +853,8 @@ int main() {
     testProtocol(s);
     testToolList(s);
     testTools(host, s);
+    testRecordingLimit(host, s, recDir);
+    testRecordingCap(host, s, recDir);
     testResourcesPrompts(s);
     testStdio(s);
     testHttp(s);

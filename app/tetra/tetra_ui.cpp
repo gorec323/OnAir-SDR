@@ -10,7 +10,6 @@
 #include "app.h"
 #include "ui/voice_why_ui.h"
 #include "dect2/voice/voice_why_modes.h"
-#include "ui/kit/mode_panel.h"
 #include "ui/kit/kit.h"
 #include "ui/kit/mode_frame.h"
 #include "ui/kit/session_list.h"
@@ -155,8 +154,9 @@ void voiceStrip(App& a) {
         voiceui::Link l;
         l.live = a.rx.standard == 47; l.locked = l.live && t.dataValid; l.codecName = "TETRA ACELP"; l.codecId = "tetra";
         l.codecReady = gVoice.hasCodec();   // standard 47: TETRA (live() is below)
-        const double tot = (double)t.blocksOk + (double)t.blocksBad;
-        l.errorRate = l.locked && tot > 20 ? (float)(t.blocksBad / tot) : -1.f;   // signalling blocks that failed their CRC
+        // signalling blocks that failed their CRC, over the last 20 s of the carrier listened to (the counts since the start stayed high after a bad
+        // minute until a restart, and held every weak far cell of the span)
+        l.errorRate = l.locked ? dect2::tetraRecentErrorRate(t) : -1.f;
         voiceui::strip(a, "tetra", "TETRA", l);
     }
     {   // what is listened to (issue #267): the whole span or one 25 kHz channel, the timeslot, the carrier
@@ -246,7 +246,7 @@ void slotPanel(App& a) {
     {   bool pu = a.tetraPlayUnknown != 0;
         ImGui::SameLine(0, 14 * gUi);
         if (ImGui::Checkbox("Play calls of unknown state", &pu)) a.tetraPlayUnknown = pu ? 1 : 0;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", "When OnAir joins a call after its set-up, nothing says whether it is encrypted. Off (default): such calls are muted. On: they are played when no encrypted signalling is seen in the capture; an encrypted one then sounds like noise. Nothing is decrypted either way.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", "When OnAir SDR joins a call after its set-up, nothing says whether it is encrypted. Off (default): such calls are muted. On: they are played when no encrypted signalling is seen in the capture; an encrypted one then sounds like noise. Nothing is decrypted either way.");
     }
     ImGui::SameLine();
     ImGui::TextDisabled("%s", a.tetraSingle ? "only the 25 kHz channel at the dial frequency is filtered out and decoded" : "every carrier in the span is searched for");
@@ -319,7 +319,7 @@ const char* kHelp =
     "This mode reads only what a TETRA base station broadcasts in the clear to every terminal: the network code (MCC, MNC), colour code, "
     "location area, the cell's carriers and duplex spacing, its neighbour cells, the services it offers and whether the network uses air "
     "interface encryption is advertised. The same information is shown by open-source tools such as osmo-tetra.\n\n"
-    "Wide captures: under Advanced in the top bar, tick Custom for the bandwidth and for the sample rate and set any value; there is no upper limit in OnAir, the radio decides what it can do. "
+    "Wide captures: under Advanced in the top bar, tick Custom for the bandwidth and for the sample rate and set any value; there is no upper limit in OnAir SDR, the radio decides what it can do. "
     "A HackRF at 10 to 20 Msps captures 7 to 14 MHz of the middle of the band (the rest is its filter's roll-off): every TETRA carrier inside is listed and its control channel decoded, with the processor load growing "
     "slowly with the number of carriers (one shared FFT cuts them out). \"searching the middle N %\" sets how much of the capture is searched. A capture needs about 8 bytes per sample for 2.3 s (0.4 GB at 20 Msps).\n\n"
     "It does not decrypt anything, does not transmit, does not join or disturb any network, and does not decode or play voice, short "
@@ -637,7 +637,7 @@ std::string gssiName(uint32_t gssi) {
 void talkgroupView(App& a) {
     if (typo::collapsingHeader(trw("Talkgroup activity"), 0)) d40TetraActivity();   // 4.0 (app/d40)
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", tr("Talkgroups (GSSI) heard in calls that are not encrypted. The list is kept when you close OnAir (tetra_talkgroups.csv in the data folder) and stays on this computer. Terminal numbers (ISSI) are not kept."));
+    ImGui::TextDisabled("%s", tr("Talkgroups (GSSI) heard in calls that are not encrypted. The list is kept when you close OnAir SDR (tetra_talkgroups.csv in the data folder) and stays on this computer. Terminal numbers (ISSI) are not kept."));
     ImGui::PopTextWrapPos();
     static std::string note;
     resexp::Table t; t.cols = {"gssi", "name", "first_heard_utc", "last_heard_utc", "calls_seen", "frequency_hz", "slot"};
@@ -788,24 +788,6 @@ void synthOptions(App& a, bool& changed) {
 
 } // namespace
 
-// Simple view: the scan bar and the voice strip, the base stations with the readout of the picked one, the neighbours and the log side by side
-static void command(App& a) {
-    scanBar(a);
-    voiceStrip(a);
-    slotPanel(a);
-    kit::modeHeader({46, "TETRA", live(a) ? 1 : a.engine.running() ? 2 : 0, -1000.f, a.freqMhz * 1e6});
-    if (!live(a)) { ImGui::TextDisabled("%s", a.engine.running() ? "starting" : "start the receiver to find the TETRA base stations around you"); return; }
-    voiceWhyRow(a, dect2::tetraWhy(a.rx.tetra));
-    modepanel::panes({{"##tecells", tr("Base stations"), [&a] {
-                           const float h = ImGui::GetContentRegionAvail().y;
-                           if (ImGui::BeginChild("##tcct", ImVec2(0, h * 0.55f))) cellTable(a);
-                           ImGui::EndChild();
-                           detail(a);
-                       }, 1.5f, 300.f},
-                      {"##tecar", tr("Neighbours"), [&a] { neighbourView(a); }, 1.f, 220.f},
-                      {"##telog", tr("Log"), [&a] { logView(a); }, 1.f, 220.f}}, 320.f);
-}
-
 extern const ModeUi kTetraUi;
 const ModeUi kTetraUi = {
     .sideTitle = "CELLS",
@@ -818,8 +800,17 @@ const ModeUi kTetraUi = {
     .summary = summary,
     .synth = synthOptions,
     .tick = tick,
-    .command = command,
 };
+
+// #800: the program's end. gVoice (the user's codec plug-in) and gVoiceOut (a sound-card thread) are globals: left to the static destructors
+// the plug-in was unloaded after the rest of the program was gone, a crash on exit whenever TETRA had been used. Called once the receiver
+// has stopped, while everything is still alive.
+void tetraShutdown() {
+    gVoice.setPcmOut(nullptr);
+    gVoice.setCaptureEnd(nullptr);
+    gVoice.setCodec(nullptr);   // the plug-in's state is freed and its library closed here
+    gVoiceOut.stop();
+}
 
 // TETRA Direct Mode uses the same clear-speech path as TETRA: wire it, load the codec after the notice gate, and hand the sink over.
 dect2::tetra::SpeechFrameSink* tetraSharedVoiceSink(App& a) {

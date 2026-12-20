@@ -4,6 +4,7 @@
 // Radios added by address: the Network radios window (PlutoSDR by IP, rtl_tcp, SoapyRemote, SpyServer, Hermes Lite 2,
 // Red Pitaya) and the Hamlib rigs window (model search, serial port, baud rate), plus following a rig's dial.
 // Split from toolbar.cpp.
+#include "dect2/common/incognito.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/common/thread_name.h"
 #include "../app.h"
@@ -23,15 +24,16 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
+#include "dect2/common/version.h"
 
 // The three texts of soapyRemoteModuleHelpFor() (core/src/net/netradio.cpp): listed here so the catalogs carry them; the error line below passes the text through tr().
 [[maybe_unused]] static const char* const kSoapyRemoteModuleTexts[] = {
-    N_("The SoapyRemote module is missing from this installation of OnAir, so it cannot reach a remote radio. Reinstall OnAir, and please report it if it happens again. "
+    N_("The SoapyRemote module is missing from this installation of OnAir SDR, so it cannot reach a remote radio. Reinstall OnAir SDR, and please report it if it happens again. "
        "The radio's computer must run SoapySDRServer --bind."),
-    N_("The SoapyRemote module is missing from this installation of OnAir, so it cannot reach a remote radio. Reinstall OnAir (or run brew install soapyremote), and please report it if it happens again. "
+    N_("The SoapyRemote module is missing from this installation of OnAir SDR, so it cannot reach a remote radio. Reinstall OnAir SDR (or run brew install soapyremote), and please report it if it happens again. "
        "The radio's computer must run SoapySDRServer --bind."),
     N_("SoapySDR here has no SoapyRemote client module, so it cannot reach a remote radio. Install it (Debian/Ubuntu: sudo apt install soapysdr-module-remote; "
-       "other systems: github.com/pothosware/SoapyRemote), then restart OnAir. The radio's computer must run SoapySDRServer --bind."),
+       "other systems: github.com/pothosware/SoapyRemote), then restart OnAir SDR. The radio's computer must run SoapySDRServer --bind."),
 };
 
 static bool netTypeSearches(int t) { return t == NetRadio::HermesLite2 || t == NetRadio::RedPitaya || t == NetRadio::Hpsdr2; }   // found by a discovery broadcast
@@ -162,6 +164,15 @@ void netRadioWindow(App& a) {
         a.netAddErr.clear();
         if (netTypeSearches(t)) { a.netAddHost[0] = 0; startNetDiscovery(a); }   // its address comes from the answers
     }
+    ImGui::SameLine();
+    if (ImGui::SmallButton(tr("SimTX on this computer"))) {   // SimTX's receive bridge is an rtl_tcp server: Connect then adds it
+        a.netAddType = NetRadio::RtlTcp;
+        a.netAddPort = netRadioDefaultPort(NetRadio::RtlTcp);
+        snprintf(a.netAddHost, sizeof a.netAddHost, "%s", "127.0.0.1");
+        memset(a.netAddPass, 0, sizeof a.netAddPass);   // no share token left over from another server
+        a.netAddErr.clear();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Receive from SimTX: in SimTX open the Receive tab and press Start RX, then press Connect here. SimTX's public receiver is argon.simtx.net, port 1240."));
     const bool argsType = a.netAddType == NetRadio::SoapyArgs;
     if (argsType) {
         snprintf(a.netAddHost, sizeof a.netAddHost, "%s", "custom");
@@ -189,17 +200,17 @@ void netRadioWindow(App& a) {
                                      "and type that computer's address. No password is needed or stored."));
     if (a.netAddType == NetRadio::Tci)
         helpHint(tr("About TCI"), tr("TCI: the Transceiver Control Interface of ExpertSDR3 (and SunSDR or other programs with a TCI server), port 50001. Turn its TCI server on and type "
-                                     "that computer's address. OnAir only receives (the IQ stream, 48 to 384 kHz); it never transmits. No password is needed."));
+                                     "that computer's address. OnAir SDR only receives (the IQ stream, 48 to 384 kHz); it never transmits. No password is needed."));
     if (a.netAddType == NetRadio::OpenWebRx) {
         ImGui::SetNextItemWidth(200 * gUi);
         ImGui::InputTextWithHint(tr("Path"), tr("blank for the usual /ws/"), a.netAddRemote, sizeof a.netAddRemote);
-        helpHint(tr("About OpenWebRX"), tr("An OpenWebRX web SDR on the internet or your network (port 8073). OnAir takes the server's demodulated 12 kHz audio for the channel you tune (USB, LSB, AM or narrow FM, set under Radio settings), "
+        helpHint(tr("About OpenWebRX"), tr("An OpenWebRX web SDR on the internet or your network (port 8073). OnAir SDR takes the server's demodulated 12 kHz audio for the channel you tune (USB, LSB, AM or narrow FM, set under Radio settings), "
                                      "so it suits narrow modes such as FT8, WSPR, RTTY or SSTV, not wide ones. No password is used. Leave when you are done: servers have few user slots."));
     }
     if (a.netAddType == NetRadio::IqStream || a.netAddType == NetRadio::IqStreamUdp) {
         helpHint(tr("About this stream"), tr(a.netAddType == NetRadio::IqStream
             ? "The samples another program serves on a TCP port, each packet with a header that says the frequency and the sample rate. Type the address and "
-              "the port of that program. Receive only: the frequency is tuned in the program that sends, and OnAir follows it."
+              "the port of that program. Receive only: the frequency is tuned in the program that sends, and OnAir SDR follows it."
             : "The same stream as UDP datagrams sent to this computer. Address: 0.0.0.0 listens on every network interface (or type one address of this "
               "computer, or a multicast group); Port: the port the sender sends to. Receive only: the frequency is tuned in the program that sends."));
         static const char* kSamples[] = {"with a header (automatic)", "cu8: unsigned bytes", "cs8: signed bytes", "cs16: 16-bit", "cs16be: 16-bit, big endian", "cf32: 32-bit float", "cf32be: 32-bit float, big endian"};
@@ -213,9 +224,15 @@ void netRadioWindow(App& a) {
             ImGui::InputInt(tr("Skip bytes"), &a.netAddIqSkip, 0, 0);
             a.netAddIqSkip = std::max(0, std::min(65535, a.netAddIqSkip));
             helpHint(tr("About raw streams"), tr("A stream without a header is only I and Q, one after the other: say what they are and how fast they come. Nothing in it says the frequency, "
-                                         "so it is the one set in OnAir: set there what the sender is tuned to. Skip bytes: left out in front of every datagram (UDP) or of the connection (TCP), "
+                                         "so it is the one set in OnAir SDR: set there what the sender is tuned to. Skip bytes: left out in front of every datagram (UDP) or of the connection (TCP), "
                                          "for a sender that puts something of its own there."));
         }
+    }
+    if (a.netAddType == NetRadio::RtlTcp) {
+        ImGui::SetNextItemWidth(200 * gUi);
+        ImGui::InputTextWithHint(tr("Share token"), tr("only for another OnAir's LAN share"), a.netAddPass, sizeof a.netAddPass, ImGuiInputTextFlags_Password);
+        helpHint(tr("About the share token"), tr("Another OnAir SDR that shares its radio on the network asks for a token; its Share dialog has a link to copy. Paste the link into Address and the "
+                                     "address, port and token are filled in. Leave this blank for rtl_tcp, SDR++ and every other server."));
     }
     if (a.netAddType == NetRadio::KiwiSdr) {
         helpHint(tr("About KiwiSDR"), tr("KiwiSDR, Web-888 and UberSDR all speak the KiwiSDR protocol (UberSDR through its KiwiSDR-compatible endpoint), so they all connect here."));
@@ -224,9 +241,9 @@ void netRadioWindow(App& a) {
         if (ImGui::Button(tr("Find KiwiSDR…"))) a.kiwiFindOpen = true;
         ImGui::SameLine();
         ImGui::TextDisabled("%s", tr("pick a public receiver from the list"));
-        helpHint(tr("About public receivers"), tr("A KiwiSDR is a receiver on the internet that covers 0 to 30 MHz; OnAir takes its 12 kHz IQ stream. "
+        helpHint(tr("About public receivers"), tr("A KiwiSDR is a receiver on the internet that covers 0 to 30 MHz; OnAir SDR takes its 12 kHz IQ stream. "
                                      "Public ones have few user slots and many end a session after about 30 minutes: use one connection per receiver and leave when you are done. "
-                                     "The password is kept in OnAir's settings."));
+                                     "The password is kept in OnAir SDR's settings."));
     }
     if (a.netAddType == NetRadio::SoapyRemote && !soapySupported()) ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.25f, 1), "%s", tr("This build has no SoapySDR, which SoapyRemote needs."));
     if (a.netAddType == NetRadio::SoapyRemote) {
@@ -250,6 +267,11 @@ void netRadioWindow(App& a) {
         r.type = (NetRadio::Type)a.netAddType;
         r.host = a.netAddHost;
         r.port = a.netAddPort;
+        if (a.netAddType == NetRadio::RtlTcp) {
+            r.remote = a.netAddPass;
+            NetRadio link;
+            if (parseShareLink(a.netAddHost, link)) { r.host = link.host; r.port = link.port; if (!link.remote.empty()) r.remote = link.remote; }
+        }
         auto pr = std::make_shared<App::NetProbe>();
         pr->radio = r;
         a.netAddProbe = pr;
@@ -259,7 +281,7 @@ void netRadioWindow(App& a) {
     ImGui::EndDisabled();
     if (busy) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr("connecting…")); }
     ImGui::SameLine();
-    if (ImGui::SmallButton(tr("Setting up the server…"))) dect2::openUrl("https://github.com/adswill/OnAir/blob/main/docs/NETWORK_RADIOS.md");   // #248
+    if (ImGui::SmallButton(tr("Setting up the server…"))) dect2::openUrl("https://github.com/adswill/OnAir-SDR/blob/main/docs/NETWORK_RADIOS.md");   // #248
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("How to run rtl_tcp, SpyServer, SoapySDRServer, SDR++ server, KiwiSDR or TCI on the radio's computer, and what to do when it does not connect (opens the guide in the browser)"));
     if (!a.netAddErr.empty()) { ImGui::PushTextWrapPos(400 * gUi); ImGui::TextColored(ImVec4(1.f, 0.45f, 0.4f, 1), tr("Cannot connect: %s"), tr(a.netAddErr.c_str())); ImGui::PopTextWrapPos(); }
     if (!a.netRadios.empty()) netRadioList(a);
@@ -488,7 +510,7 @@ void hamlibRigWindow(App& a) {
         a.hamlibPorts = listSerialPorts();
         a.hamlibModelQuery[0] = 0;
     }
-    helpHint(tr("About CAT radios"), tr("A radio controlled over CAT (an Icom IC-R8600, an IC-7300, a rigctld on the network): OnAir and the rig follow each other's frequency and mode. IQ or audio comes from a sound card. OnAir never transmits through this."));
+    helpHint(tr("About CAT radios"), tr("A radio controlled over CAT (an Icom IC-R8600, an IC-7300, a rigctld on the network): OnAir SDR and the rig follow each other's frequency and mode. IQ or audio comes from a sound card. OnAir SDR never transmits through this."));
 
     const RigModelInfo* cur = hamlibRigPicker(a);
 
@@ -558,7 +580,7 @@ void hamlibFollowRig(App& a) {
 
 // ---- Find KiwiSDR -----------------------------------------------------------------------------------------------------------------------------
 // The public list of KiwiSDR receivers, downloaded when the user clicks Download (never at startup, one request), shown with the nearest first when the
-// receiver location is known (View > Map), one click adds a receiver to Network radios (no connection is made until it is picked as the radio).
+// receiver location is known (Decode > Map), one click adds a receiver to Network radios (no connection is made until it is picked as the radio).
 // The address is the public listing's machine-readable file; it can be changed here if the listing moves.
 static const char* kKiwiListUrl = "http://rx.linkfanel.net/kiwisdr_com.js";   // ASSUMED: the feed the public map uses; kiwisdr.com itself could not be read when this was written
 
@@ -574,7 +596,7 @@ static void kiwiStartFetch(App& a) {
         std::stringstream ss;
         ss << in.rdbuf();
         in.close();
-        std::remove(tmp.c_str());
+        dect2::saveRemoveC(tmp.c_str());
         f->list = parseKiwiList(ss.str().substr(0, 32u << 20));
         f->ok = !f->list.empty();
         if (!f->ok) f->err = "parse";
@@ -592,7 +614,7 @@ void kiwiFindWindow(App& a) {
             receiverLocation(lat, lon);
             kiwiSortByDistance(a.kiwiList, lat, lon);
             a.netAddErr.clear();
-        } else a.netAddErr = f->err == "parse" ? N_("The downloaded list has no receivers OnAir can read.") : N_("Could not download the list. Check the internet connection.");
+        } else a.netAddErr = f->err == "parse" ? N_("The downloaded list has no receivers OnAir SDR can read.") : N_("Could not download the list. Check the internet connection.");
     }
     if (!a.kiwiFindOpen) return;
     if (a.kiwiListUrl[0] == 0) snprintf(a.kiwiListUrl, sizeof a.kiwiListUrl, "%s", kKiwiListUrl);

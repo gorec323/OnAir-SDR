@@ -100,6 +100,7 @@ struct BankBase {
     virtual void setMaxCarriers(int n) = 0;
     virtual void setCpuBudget(double f) = 0;
     virtual void setPriorsAbs(std::vector<double> hz, bool only) = 0;
+    virtual void setKnownAbs(std::vector<double> hz) = 0;
     virtual std::string startRecording(int id, const std::string& dir) = 0;
     virtual void stopRecording(int id) = 0;
     virtual void setLoadOverride(double v) = 0;
@@ -126,6 +127,7 @@ template <class Rx, class Tel> struct Bank : BankBase {
     void setMaxCarriers(int n) override { b.setMaxCarriers(n); }
     void setCpuBudget(double f) override { b.setCpuBudget(f); }
     void setPriorsAbs(std::vector<double> hz, bool only) override { b.setPriorsAbs(std::move(hz), only); }
+    void setKnownAbs(std::vector<double> hz) override { b.setKnownAbs(std::move(hz)); }
     std::string startRecording(int id, const std::string& dir) override { return b.startRecording(id, dir); }
     void stopRecording(int id) override { b.stopRecording(id); }
     void setLoadOverride(double v) override { b.setLoadOverride(v); }
@@ -233,6 +235,15 @@ struct WideModes::Impl {
                     if (std::find(ids.begin(), ids.end(), e.mode) != ids.end() && std::fabs((double)e.hz - centerHz) < bk->rate / 2) v.push_back((double)e.hz);
                 for (double f : extraPriors) if (std::fabs(f - centerHz) < bk->rate / 2) v.push_back(f);
             }
+            // the reported row frequency snaps to a known channel even when "Known channels first" is off (#757)
+            std::vector<double> known;
+            if (!tuning.usePriors && bk->rate > 0 && centerHz > 0) {
+                const std::vector<std::string> ids = freqDbModes(m);
+                for (const FreqEntry& e : db)
+                    if (std::find(ids.begin(), ids.end(), e.mode) != ids.end() && std::fabs((double)e.hz - centerHz) < bk->rate / 2) known.push_back((double)e.hz);
+                for (double f : extraPriors) if (std::fabs(f - centerHz) < bk->rate / 2) known.push_back(f);
+            }
+            bk->setKnownAbs(std::move(known));
             bk->setPriorsAbs(std::move(v), tuning.usePriors && tuning.priorsOnly);
         }
     }
@@ -318,7 +329,7 @@ struct WideModes::Impl {
         drm = put(11, dr, &RxTelemetry::drm);
 
         // HD Radio: one receiver per hybrid FM station whose sideband pair the finder saw, the 400 kHz of the station at the FM receiver's rate
-        auto hd = baseOps<HdrReceiver, HdrTelemetry>(kHdrFmMinRate);
+        auto hd = baseOps<HdrReceiver, HdrTelemetry>(kHdrFmWideRate);
         hd.occupiedHz = 440000; hd.preRollSec = 0; hd.pinToPrior = true;
         hd.rowState = [](const HdrTelemetry& t) { return t.state >= 2 ? 2 : t.state; };   // 3 (locked, program data recent) is still locked on the table's scale
         hd.clearLists = [](HdrTelemetry&) {};
@@ -641,6 +652,10 @@ void WideModes::setPacketOptions(int fixBits, int emphasis) {
 }
 
 void WideModes::setLogCallback(std::function<void(const std::string&)> cb) { p_->log = std::move(cb); }
+
+bool WideModes::withDrmCarrier(int carrierId, const std::function<bool(DrmReceiver&)>& visitReceiver) {
+    return p_->drm->withCarrier(carrierId, visitReceiver);
+}
 
 bool WideModes::telemetry(int m, RxTelemetry& t, uint64_t& lastSeq) {
     BankBase* b = p_->bank(m);

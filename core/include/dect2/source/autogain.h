@@ -176,6 +176,10 @@ struct ImdReport {
     double slopeDbPerDb = 1;      // wideband power change per dB of gain (1: linear; < 0.6: compression)
     bool compressed = false;
     bool overload = false;        // spurs or compression: the front end is overloaded at the higher gain
+    // a line rose or fell by far more than any front end makes of this gain step (more than 3 dB per dB, a third-order product, plus 6 dB): a
+    // signal keyed up or went away between the two spectra (a TETRA traffic carrier, a handheld, a burst). Nothing else in the report is then a
+    // verdict on the front end (spurs, compressed and overload stay false)
+    bool sceneChanged = false;
     std::vector<int> bins;
 };
 // Two spectra (same size, DC-centred) at gain g and g + dgDb (dg > 0)
@@ -216,6 +220,8 @@ struct ModeTarget {
     double improveDb = 0.8;      // a step must buy at least this much of the objective (and 1.5 sigma of its noise) to be kept
     double comfortDb = 6;        // a decoder this far over its lock threshold lets the loop rest; under it the loop keeps optimising
     bool usePeakHold = false;    // judge the headroom from the peak-hold (pulses), not the 99.99 % point
+    double chanBwHz = 0;         // the width of the channel the gain loop measures at the tuned frequency, when it is not the mode's capture width
+                                 // (TETRA: one 25 kHz carrier, while the mode's width is the 1.8 MHz of carriers it decodes); 0 = the caller's width
     const char* why = "";
     const char* bandNote = "";   // what the band the radio is tuned to changes (set by modeTargetFor when freqHz is given), for the user
     const char* bandName = "";
@@ -472,6 +478,10 @@ private:
 // ============================================================================================================================ memory
 // The best gain per radio, per mode and per band, kept by the app in its settings (serialise / parse)
 struct GainMemoryEntry { StagePlan plan; double metric = 0; std::string metricName; int64_t when = 0; };
+// Whether a finished quick search may replace the remembered gain (#867). A search that measured only gains below the remembered one, and
+// saw no overload there, has no evidence that the remembered gain was too high: storing its lower result ratcheted the gain down on every
+// retune (30, 24, 18 ... 0 dB). Such a result is kept for now but not remembered. old: the entry now remembered (null: none).
+bool shouldRemember(const GainMemoryEntry* old, const StagePlan& result, const std::vector<AgTrial>& trials);
 class GainMemory {
 public:
     static std::string key(const std::string& radioKey, int stdMode, double freqMhz);   // "radio|mode|band"

@@ -19,6 +19,11 @@
 #include "dect2/tv/videogen.h"
 #include "dect2/tv/ts_udp_in.h"
 #include "dect2/tv/demo_ts.h"
+#include "dect2/drm/drm_xhe_enc.h"
+#include "dect2/hdr/hdr_hdc_enc.h"
+#include "dect2/engine/updater.h"
+#include "dect2/hfdig/hfdig_freedv.h"
+#include <filesystem>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -105,7 +110,7 @@ void dtmfKeypadRow(bool running) {
         q.setTiming(t);
     }
     if (!running && (q.pending() > 0 || !q.sent().empty())) q.clear();   // nothing waits for the next transmission
-    if (!ImGui::CollapsingHeader(trw("DTMF keypad (EchoLink, IRLP, repeater commands)"))) return;
+    if (!typo::collapsingHeader(trw("DTMF keypad (EchoLink, IRLP, repeater commands)"))) return;
     if (!running) ImGui::TextDisabled("%s", tr("Press START TRANSMITTING first: the keys go out while you transmit."));
     ImGui::BeginDisabled(!running);
     static const char* rows[4] = {"123A", "456B", "789C", "*0#D"};
@@ -176,7 +181,7 @@ void dmrSlotSyncRow(TxUi& s) {
         ImGui::SetNextItemWidth(160 * gUi);
         double lo = -100, hi = 200;
         if (ImGui::SliderScalar(tr("Radio latency to the air (ms)"), ImGuiDataType_Double, &s.dmrLatencyMs, &lo, &hi, "%.2f")) plat::prefs().setD("tx.dmr.latencyMs", s.dmrLatencyMs);
-        ImGui::TextDisabled("%s", tr("The receive and transmit buffering of the radio, from the moment OnAir hands over the samples to the air. Adjust until the repeater takes the call."));
+        ImGui::TextDisabled("%s", tr("The receive and transmit buffering of the radio, from the moment OnAir SDR hands over the samples to the air. Adjust until the repeater takes the call."));
         ImGui::TreePop();
     }
 }
@@ -232,7 +237,7 @@ void hellFontRow() {
     if (!init) { init = true; snprintf(path, sizeof path, "%s", plat::prefs().getS("hellFont", "").c_str()); if (path[0]) apply(path); }
     if (!ImGui::TreeNode(trw("Advanced: font for other scripts"))) return;
     helpHint(tr("Which characters"), tr("Letters, digits, accented Latin, Cyrillic and Greek are built in. For Chinese, Japanese, Korean or symbols choose a .ttf or .otf font file that has them "
-                                "(for example GNU Unifont or Noto Sans CJK, downloaded from their own sites; OnAir does not ship it). Characters the font lacks stay '?'."));
+                                "(for example GNU Unifont or Noto Sans CJK, downloaded from their own sites; OnAir SDR does not ship it). Characters the font lacks stay '?'."));
     ImGui::SetNextItemWidth(320 * gUi);
     ImGui::InputText(tr("Font file"), path, sizeof path);
     ImGui::SameLine();
@@ -270,7 +275,7 @@ void fileRow(TxUi& s, const char* label, const char* btnId) {
     if (ImGui::Button(btnId)) browseFile(s, btnId);
 }
 
-// Tools > Digital video generator, as the video source: its running stream (Output: Transmitter) is read by the name generator:N
+// Advanced > Signal generators > Digital video generator, as the video source: its running stream (Output: Transmitter) is read by the name generator:N
 void generatorPick(TxUi& s) {
     ImGui::TextDisabled("%s", tr("Video generator:"));
     for (int i = 1; i <= 4; i++) {
@@ -280,7 +285,7 @@ void generatorPick(TxUi& s) {
         char lb[40]; snprintf(lb, sizeof lb, "%d%s##tvgen%d", i, dect2::vgen::generatorQueued(i) > 0 ? " *" : "", i);
         if (ImGui::SmallButton(lb)) snprintf(s.file, sizeof s.file, "%s", on ? "" : spec.c_str());
     }
-    { ImGui::SameLine(); ImGui::TextDisabled("(?)"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Uses the stream of a generator of Tools > Digital video generator whose output is \"Transmitter\" (* = it is sending now). Start it there; click again to clear.")); }
+    { ImGui::SameLine(); ImGui::TextDisabled("(?)"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Uses the stream of a generator of Advanced > Signal generators > Digital video generator whose output is \"Transmitter\" (* = it is sending now). Start it there; click again to clear.")); }
 }
 
 // A live transport stream sent to this computer (OBS, ffmpeg, VLC): the same "video file" field takes udp://@:1234 (core: tv/ts_udp_in.h)
@@ -346,7 +351,7 @@ void muxIdentity(TxUi& s) {
     if (ImGui::SliderInt(tr("Services"), &s.nsvc, 1, 4)) s.nsvc = std::max(1, std::min(4, s.nsvc));
     ImGui::TextDisabled("%s", tr("Each service is its own programme (own video and audio PIDs in the PAT / PMT / SDT). The whole-mux MPEG-TS above, if set, replaces this."));
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));   // wrapped: it is long
-    helpHint(tr("Video generator source"), tr("Source \"Video generator\": the live stream of Tools > Digital video generator N (Output: Transmitter), e.g. the same picture in H.264 and in H.265. Then only the generator services are sent."));
+    helpHint(tr("Video generator source"), tr("Source \"Video generator\": the live stream of Advanced > Signal generators > Digital video generator N (Output: Transmitter), e.g. the same picture in H.264 and in H.265. Then only the generator services are sent."));
     ImGui::PopStyleColor();
     const auto cams = listVideoInputs();
     for (int i = 0; i < s.nsvc; i++) {
@@ -375,7 +380,7 @@ void muxIdentity(TxUi& s) {
             }
             ImGui::SameLine();
             ImGui::TextDisabled("(?)");
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("* = it is sending to the transmitter now. Start it in Tools > Digital video generator with Output \"Transmitter\" and the same number. An empty service name takes the generator's own. Its mux rate is its share of the channel."));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("* = it is sending to the transmitter now. Start it in Advanced > Signal generators > Digital video generator with Output \"Transmitter\" and the same number. An empty service name takes the generator's own. Its mux rate is its share of the channel."));
         }
         if (s.svcSrc[i] != 3) {   // the encoder of this programme (#458); a generator programme is encoded by its generator
             const std::string src = svcSourceKey(s, i);
@@ -397,7 +402,7 @@ void muxIdentity(TxUi& s) {
                     ImGui::BeginDisabled(!have);
                     if (ImGui::Selectable(codn[k], s.svcCodec[i] == k)) s.svcCodec[i] = k;
                     ImGui::EndDisabled();
-                    if (!have && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("This build has no encoder for it. Patented codecs are not shipped with OnAir; a system FFmpeg that has one is used."));
+                    if (!have && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("This build has no encoder for it. Patented codecs are not shipped with OnAir SDR; a system FFmpeg that has one is used."));
                 }
                 ImGui::EndCombo();
             }
@@ -456,7 +461,7 @@ void tvExtras(TxUi& s, const TxModeSpec& mode, bool running) {
     const std::string id = mode.id ? mode.id : "";
     generatorPick(s);
     udpPick(s, running);
-    if (!s.fileNote.empty()) ImGui::TextWrapped("%s", s.fileNote.c_str());
+    if (!s.fileNote.empty()) ImGui::TextWrapped("%s", tr(s.fileNote.c_str()));   // also the refused HD Radio logo
     if (id == "dvbt2" || id == "dvbt") {
         const char* dvb[] = {"DVB-T2", "DVB-T"};
         const int vi = s.dvbVariant == 2 ? 1 : 0;
@@ -522,7 +527,7 @@ void atvSound(TxUi& s, bool running) {
 void liveRds(bool running) {
     auto& L = RdsLive::global();
     if (running) ImGui::TextDisabled("%s", tr("On the air: changes to the name, text and PI are sent with the next RDS group."));
-    if (!ImGui::CollapsingHeader(trw("Live RDS control (programme type, flags, clock, network commands)"))) return;
+    if (!typo::collapsingHeader(trw("Live RDS control (programme type, flags, clock, network commands)"))) return;
     RdsState st = L.get();
     if (ImGui::SliderInt(tr("Programme type (PTY)"), &st.pty, 0, 31)) { std::string e; L.apply("PTY", std::to_string(st.pty), e); }
     if (ImGui::Checkbox(tr("Traffic programme (TP)"), &st.tp)) { std::string e; L.apply("TP", st.tp ? "1" : "0", e); }
@@ -559,18 +564,68 @@ void dabServices(TxUi& s) {
 }
 
 // the rows the mode draws with its own widget (tx_params.h custom rows)
+// DRM xHE-AAC: is exhale there, and the one-click way to get it (it is never shipped: docs/CODECS.md)
+static void drmXheRow() {
+    const dect2::XheEncoderStatus st = dect2::xheEncoderStatus();
+    if (st.live()) ImGui::TextColored(pal::okGreen(), "exhale library found: live sound and files (%s)", st.lib.c_str());
+    else if (!st.exe.empty()) {
+        ImGui::TextColored(pal::okGreen(), "exhale program found: sound files (%s)", st.exe.c_str());
+        ImGui::TextDisabled("The microphone needs the exhale library (exhaleLib); until then it is sent as AAC.");
+    } else {
+        ImGui::TextColored(pal::warnAmber(), "exhale is not installed: DRM sends AAC until you get it.");
+        helpHint("How to add exhale", "1. Get exhale (free, open source). 2. Put exhale (exhale.exe on Windows) or its library in the codecs folder. 3. Press Look again.");
+    }
+    for (const auto& f : st.failed) ImGui::TextColored(pal::warnAmber(), "%s", f.c_str());
+    if (ImGui::Button("Get exhale")) dect2::openUrl(dect2::xheEncoderGetUrl());
+    ImGui::SameLine();
+    const auto folders = dect2::codecFolderList();
+    if (!folders.empty()) {
+        if (ImGui::Button("Open codecs folder")) {
+            std::error_code ec;
+            std::filesystem::create_directories(std::filesystem::u8path(folders.back()), ec);
+            dect2::openUrl(folders.back());
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", folders.back().c_str());
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Look again")) dect2::xheEncoderRescan();
+}
+
+// HD Radio: is the user's HDC encoder there (it is never shipped: docs/CODECS.md)
+static void hdcEncoderRow() {
+    std::string path, problem;
+    if (dect2::hdr::hdcEncoderAvailable(&path, &problem)) { ImGui::TextColored(pal::okGreen(), "%s (%s)", tr("HDC encoder found: the digital programmes carry your sound"), path.c_str()); return; }
+    if (!problem.empty()) ImGui::TextColored(pal::warnAmber(), "%s: %s (%s)", tr("HDC encoder not usable"), problem.c_str(), path.c_str());
+    else ImGui::TextColored(pal::warnAmber(), "%s", tr("No HDC encoder: only the analog signal carries your sound."));
+    if (ImGui::Button(tr("How to add it"))) dect2::openUrl("https://github.com/adswill/OnAir-SDR/blob/main/docs/CODECS.md");
+    ImGui::SameLine();
+    const auto folders = dect2::codecFolderList();
+    if (!folders.empty()) {
+        if (ImGui::Button("Open codecs folder")) {
+            std::error_code ec;
+            std::filesystem::create_directories(std::filesystem::u8path(folders.back()), ec);
+            dect2::openUrl(folders.back());
+        }
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Look again")) dect2::hdr::hdcEncoderRescan();
+}
+
 void customRow(TxUi& s, const TxModeSpec& mode, const PDef& d, bool running) {
     const std::string k = d.key, id = mode.id ? mode.id : "";
     if (k == "audio.source") audioSourceRow(s, running);
+    else if (k == "drm.xhe") drmXheRow();
+    else if (k == "hdr.enc") hdcEncoderRow();
     else if (k == "analog.voice") {
-        const char* lab = id == "general" ? tr("Send the microphone or a file with the generator's modulation, instead of the test signal")
+        const char* lab = std::string(s.subId) == "am" ? tr("Send the microphone or a file as AM, instead of the test signal")
+                        : id == "general" ? tr("Send the microphone or a file with the generator's modulation, instead of the test signal")
                         : txPayloadKind(id) == TxPayloadKind::VoiceDigital ? tr("Send analog NFM of the audio instead of the digital test pattern")
                         : tr("Send analog NFM of the microphone or a file instead of the test scene");
         ImGui::Checkbox(lab, &s.analogVoice);
     } else if (k == "voice.note") {
         const std::string note = txVocoderNote(mode);
         if (!note.empty()) banner(Note::Info, tr(note.c_str()));
-        if (id == "dmr") banner(Note::Info, tr("Your DMR ID and callsign go on the air. Voice bits are a test pattern (OnAir cannot encode AMBE+2). Not tested on air against a real repeater."));
+        if (id == "dmr") banner(Note::Info, tr("Your DMR ID and callsign go on the air. Voice bits are a test pattern (OnAir SDR cannot encode AMBE+2). Not tested on air against a real repeater."));
     } else if (k == "dmr.slotSync") dmrSlotSyncRow(s);
     else if (k == "tv.mux") { tvExtras(s, mode, running); muxIdentity(s); }
     else if (k == "atv.picture") atvPicture(s);
@@ -593,6 +648,7 @@ void customRow(TxUi& s, const TxModeSpec& mode, const PDef& d, bool running) {
     else if (k == "kaft.panel") kaftPanel(s, running);
     else if (k == "kaws.panel") kawsPanel(s, running);
     else if (k == "winlink.session") ImGui::TextDisabled("%s", tr("The Winlink screen fills this transmission with its session's frames. From here: one test frame."));
+    else if (k == "video.rate") { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr(d.help)); ImGui::PopTextWrapPos(); }   // #869: FPV and MAC need a wide radio
     // scene.options is drawn by stepSettings (it needs the receiver's own options widget)
 }
 
@@ -603,10 +659,11 @@ void payloadPanel(TxUi& s, const TxModeSpec& mode, bool running) {
     typo::separatorText(tr("What to send"));
     simpleRows(s, mode, running);
     const TxPayloadKind k = txPayloadKind(id);
+    if (id == "sstv") sstvEditorPanel(s, running);
     if (id == "hell") hellFontRow();
     if (id == "cp16") cp16FontRow();
     if (id == "atsc3") ImGui::TextDisabled("%s", tr("ATSC 3.0 sends its own ROUTE / fMP4 test programme: there is no file or name to set."));
-    if (id == "hdr" || id == "cdr") ImGui::TextDisabled("%s", tr("This generator sends its built-in demo programme: there is nothing to type."));
+    if (id == "cdr") ImGui::TextDisabled("%s", tr("This generator sends its built-in demo programme: there is nothing to type."));
     if (id == "tetra") ImGui::TextDisabled("%s", tr("TETRA sends the downlink test pattern: there is nothing to type."));
     if (id == "marine" && std::string(s.subId) == "wefax") ImGui::TextDisabled("%s", tr("The weather fax sends its test chart (a custom image is not wired)."));
     if (k == TxPayloadKind::Ais || k == TxPayloadKind::AdsB) {
@@ -634,6 +691,7 @@ void payloadPanel(TxUi& s, const TxModeSpec& mode, bool running) {
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("The frequency of the chosen LoRa APRS preset; the transmitter is on another one."));
         }
     }
+    if (const double w = txNarrowTvWidthHz(makeReq(s, mode, false)); w > 0) ImGui::TextDisabled(tr("Width on the air: about %.0f kHz"), w / 1e3);
     for (const std::string& w : txParamWarnings(mode, makeReq(s, mode, false))) banner(Note::Warn, tr(w.c_str()));
 }
 

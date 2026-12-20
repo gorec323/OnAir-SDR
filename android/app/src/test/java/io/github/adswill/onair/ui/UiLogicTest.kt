@@ -60,12 +60,15 @@ class BackStackTest {
     @Test fun topLevelReplacesAndBackGoesHome() {
         var s = listOf(Dest.RECEIVER)
         s = BackStack.navigate(s, Dest.MODES)
-        s = BackStack.navigate(s, Dest.SETTINGS)
-        assertEquals(listOf(Dest.RECEIVER, Dest.SETTINGS), s)
+        s = BackStack.navigate(s, Dest.RADIO)
+        assertEquals(listOf(Dest.RECEIVER, Dest.RADIO), s)
+        s = BackStack.navigate(s, Dest.SETTINGS)                     // a page of the Radio tab, not a tab
+        assertEquals(listOf(Dest.RECEIVER, Dest.RADIO, Dest.SETTINGS), s)
         s = BackStack.navigate(s, Dest.LOG)
         s = BackStack.navigate(s, Dest.LOG)
-        assertEquals(listOf(Dest.RECEIVER, Dest.SETTINGS, Dest.LOG), s)
-        assertEquals(Dest.SETTINGS, BackStack.selectedTop(s))
+        assertEquals(listOf(Dest.RECEIVER, Dest.RADIO, Dest.SETTINGS, Dest.LOG), s)
+        assertEquals(Dest.RADIO, BackStack.selectedTop(s))
+        s = BackStack.back(s)!!
         s = BackStack.back(s)!!
         s = BackStack.back(s)!!
         assertEquals(listOf(Dest.RECEIVER), s)
@@ -144,5 +147,13 @@ class PrefsAndCreditsTest {
         assertEquals("", people[0].link); assertEquals("A thing", people[0].what)
         val sup = Credits.parseSupporters("// x\ninline constexpr const char* kSupporters[] = {\n    \"ikkim\",\n    // \"not me\"\n    \"Jacco de Jong / NL\",\n};\n")
         assertEquals(listOf("ikkim", "Jacco de Jong / NL"), sup)
+    }
+}
+
+class LayoutTest {
+    @Test fun splitStaysUsable() {
+        assertEquals(0.3f, io.github.adswill.onair.ui.receiver.clampSplit(0.05f), 0f)
+        assertEquals(0.8f, io.github.adswill.onair.ui.receiver.clampSplit(0.99f), 0f)
+        assertEquals(0.58f, io.github.adswill.onair.ui.receiver.clampSplit(0.58f), 0f)
     }
 }

@@ -108,7 +108,7 @@ using namespace sstv;
 class SstvTestAudio : public HfdigTestAudio {
 public:
     explicit SstvTestAudio(const SynthConfig& c)
-        : SstvTestAudio(c.modeOpt[1], mediaPicture(c), c.modeOpt[2] == 0, c.modeVal[0], c.sroPpm) {}
+        : SstvTestAudio(c.modeOpt[1], mediaPicture(c), c.modeOpt[2] == 0, c.modeVal[0], c.sroPpm) { if (c.modeOpt[3] > 0) visOverride_ = c.modeOpt[3]; }   // modeOpt[3] > 0: send this VIS code (tests: a code the table lacks)
     // Synthetic content: the user's picture, fitted into the size of the chosen SSTV mode (empty: the built-in test picture)
     static std::vector<uint8_t> mediaPicture(const SynthConfig& c) {
         if (c.mediaKind == 0 || c.mediaPath.empty()) return {};
@@ -116,7 +116,8 @@ public:
         const auto& sp = tab[(size_t)std::max(0, std::min((int)tab.size() - 1, c.modeOpt[1]))];
         return synthMediaPicture(c, sp.info.width, sp.info.height);
     }
-    SstvTestAudio(int modeIdx, const std::vector<uint8_t>& rgbIn, bool withVis = true, double offHz = 0, double sroPpm = 0) {
+    SstvTestAudio(int modeIdx, const std::vector<uint8_t>& rgbIn, bool withVis = true, double offHz = 0, double sroPpm = 0, bool repeat = true) {
+        repeat_ = repeat;
         const auto& tab = table();
         sp_ = &tab[(size_t)std::max(0, std::min((int)tab.size() - 1, modeIdx))];
         withVis_ = withVis;
@@ -135,7 +136,10 @@ public:
         for (size_t i = 0; i < n; i++) {
             double t = (double)pos_ * scale_;
             pos_++;
-            if (t >= cycleMs_) { pos_ = 1; t = 0; }
+            if (t >= cycleMs_) {
+                if (!repeat_) { done_ = true; out[i] = 0.f; continue; }   // one pass: the tail is over
+                pos_ = 1; t = 0;
+            }
             const double f = freqAt(t);
             if (f <= 0) { out[i] = 0.f; continue; }
             ph_ += 2 * dect2::math::kPi * (f + offHz_) / 8000.0;
@@ -144,7 +148,10 @@ public:
         }
     }
 
+    bool finished() const override { return done_; }
+
 private:
+    bool repeat_ = true, done_ = false;
     static constexpr double kLeadMs = 400, kTailMs = 1500;
 
     double visFreq(double t) const {
@@ -152,7 +159,7 @@ private:
         if (t < 310) return 1200;
         if (t < 610) return 1900;
         const int j = (int)((t - 610) / 30);
-        const int code = sp_->info.vis;
+        const int code = visOverride_ > 0 ? visOverride_ : sp_->info.vis;
         if (j == 0 || j == 9) return 1200;
         const int bit = j <= 7 ? (code >> (j - 1)) & 1 : __builtin_popcount((unsigned)code) & 1;   // even parity
         return bit ? 1100 : 1300;
@@ -209,6 +216,7 @@ private:
 
     const Spec* sp_ = nullptr;
     bool withVis_ = true;
+    int visOverride_ = 0;
     double offHz_ = 0, scale_ = 0.125, visMs_ = 0, imgMs_ = 0, cycleMs_ = 0, ph_ = 0;
     uint64_t pos_ = 0;
     std::vector<uint8_t> rgb_;
@@ -218,8 +226,8 @@ private:
 } // namespace
 
 std::unique_ptr<HfdigTestAudio> makeSstvTestAudio(const SynthConfig& cfg) { return std::make_unique<SstvTestAudio>(cfg); }
-std::unique_ptr<HfdigTestAudio> makeSstvTx(int modeIdx, const std::vector<uint8_t>& rgb) {
-    return std::make_unique<SstvTestAudio>(modeIdx, rgb);
+std::unique_ptr<HfdigTestAudio> makeSstvTx(int modeIdx, const std::vector<uint8_t>& rgb, bool repeat) {
+    return std::make_unique<SstvTestAudio>(modeIdx, rgb, true, 0, 0, repeat);
 }
 
 } // namespace dect2

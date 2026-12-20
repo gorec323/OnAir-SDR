@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
-<title>OnAir</title>
+<title>OnAir SDR</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header id="top">
-  <div class="brand"><span class="dot" id="dot"></span><span id="srvname">OnAir</span><span id="state" class="muted">connecting</span></div>
+  <div class="brand"><span class="dot" id="dot"></span><span id="srvname">OnAir SDR</span><span id="state" class="muted">connecting</span></div>
   <div class="freq" id="freqbox" title="Click to type a frequency">
     <span id="freq">---.------</span><span class="unit">MHz</span>
   </div>
@@ -46,6 +46,7 @@
       <div class="modes"><button data-mode="am">AM</button><button data-mode="nfm">NFM</button><button data-mode="wfm">WFM</button><button data-mode="usb">USB</button><button data-mode="lsb">LSB</button><button data-mode="cw">CW</button></div>
       <label>Bandwidth <select id="bwsel" aria-label="Bandwidth"></select></label>
       <label>Squelch <input id="sq" type="range" min="-150" max="0" step="1" value="-150" aria-label="Squelch" title="Mutes weak signals; all the way left is off"></label>
+      <label>Tone <select id="tone" aria-label="Tone" title="The CTCSS tone (Hz) or DCS code (D...) that opens the squelch (NFM)"><option value="">Off</option></select></label>
       <label><input type="checkbox" id="agc" checked> AGC</label>
     </div>
     <div id="quick" class="quick"></div>

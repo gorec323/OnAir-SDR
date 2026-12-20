@@ -12,7 +12,6 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -312,16 +311,13 @@ fun intersectBearings(lines: List<BearingLine>): Pair<Double, Double>? {
     return fromLocal(x, y, lat0, lon0)
 }
 
-/** Geiger-style click rate in Hz: level between [loDb] (quiet) and [hiDb] (loud), 0.5 Hz up to 25 Hz, quadratic so the top end speeds up. */
+/** How fast the beeps come, in Hz: level between [loDb] (quiet) and [hiDb] (loud), 0.5 Hz up to 25 Hz, quadratic so the top end speeds up. */
 fun geigerRateHz(levelDb: Double, loDb: Double, hiDb: Double): Double {
     val f = if (hiDb - loDb < 1e-6) 0.0 else ((levelDb - loDb) / (hiDb - loDb)).coerceIn(0.0, 1.0)
     return 0.5 + 24.5 * f * f
 }
 
-/** Milliseconds to the next click for a Poisson process of [rateHz] (u uniform in [0,1)). */
-fun nextClickMs(rateHz: Double, u: Double): Long = (-ln(1.0 - u.coerceIn(0.0, 0.999999)) / max(0.1, rateHz) * 1000.0).toLong().coerceAtLeast(15L)
-
-/** 5th and 95th percentile of the levels, the span the heat map colours and the Geiger rate use. */
+/** 5th and 95th percentile of the levels, the span the heat map colours and the beep use. */
 fun levelSpan(levels: List<Double>): Pair<Double, Double> {
     if (levels.isEmpty()) return -30.0 to 10.0
     val s = levels.sorted()
@@ -357,7 +353,7 @@ fun toCsv(samples: List<Sample>): String {
 }
 
 /** GPX 1.1: one track with the level as the point's `<extensions>`/`<name>`, the estimate (if any) as a waypoint. */
-fun toGpx(samples: List<Sample>, est: FitResult?, name: String = "OnAir walk"): String {
+fun toGpx(samples: List<Sample>, est: FitResult?, name: String = "OnAir SDR walk"): String {
     val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"OnAir\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
     if (est != null) sb.append("  <wpt lat=\"").append(f(est.lat, 7)).append("\" lon=\"").append(f(est.lon, 7))
         .append("\"><name>Estimated transmitter</name><desc>").append(esc("n=${f(est.exponent, 2)} rms=${f(est.rmsDb, 1)} dB, ellipse ${f(est.ellipse.semiMajorM, 0)} x ${f(est.ellipse.semiMinorM, 0)} m"))
@@ -370,7 +366,7 @@ fun toGpx(samples: List<Sample>, est: FitResult?, name: String = "OnAir walk"): 
 }
 
 /** KML: the track as a line, one coloured point per second (heat colour of the level), the estimate as a placemark. */
-fun toKml(samples: List<Sample>, est: FitResult?, name: String = "OnAir walk"): String {
+fun toKml(samples: List<Sample>, est: FitResult?, name: String = "OnAir SDR walk"): String {
     val (lo, hi) = levelSpan(samples.map { it.levelDb })
     val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><name>").append(esc(name)).append("</name>\n")
     if (samples.size > 1) {

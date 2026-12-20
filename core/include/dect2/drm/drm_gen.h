@@ -24,6 +24,7 @@
 #include "drm_defs.h"
 #include "drm_msg.h"
 #include "dect2/engine/mode_synth.h"
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -67,7 +68,7 @@ struct DrmTxConfig {
     int partABytes = 0;          // bytes of the audio stream in part A (0: equal error protection)
     bool longInterleave = true;  // 2 s (otherwise 400 ms)
     int sdcMode = 0;             // 0 16-QAM, 1 4-QAM
-    std::string label = "OnAir DRM";
+    std::string label = "OnAir SDR DRM";
     uint32_t serviceId = 0xE12345;
     int language = 5;            // Table 18: English
     std::string language3 = "eng", country2 = "ae";
@@ -80,7 +81,7 @@ struct DrmTxConfig {
                                  // AAC: 5 or 10 audio frames per super frame (mode E: 24000, 5 frames
                                  // in an audio super frame of 200 ms that two logical frames carry)
     bool textMessage = true;
-    std::string text = "OnAir DRM test signal";
+    std::string text = "OnAir SDR DRM test signal";
     int year = 2026, month = 10, day = 6, hour = 12, minute = 0;   // the clock that SDC type 8 reports (advances with the signal)
     bool sendTime = true, sendLanguage = true;
     bool sdcRotate = true;       // the optional SDC entities take turns; false: the SDC is the same block every time
@@ -98,7 +99,8 @@ struct DrmTxConfig {
     int dataLossEvery = 0;               // > 0: every n-th packet is not sent at all (the continuity index jumps)
     int dataBadCrcEvery = 0;             // > 0: every n-th packet is sent with a wrong CRC-16
     int dataOtherIdEvery = 0;            // > 0: every n-th packet slot carries a packet of another Packet Id (an unrelated application)
-    std::string dataLabel = "OnAir Data";
+    std::string dataLabel = "OnAir SDR Data";
+    bool dataFirst = false;              // the data service is short id 0 on stream 0 and the audio service short id 1 on stream 1 (equal error protection only)
 };
 
 // The content of the audio stream: the frames of each audio super frame
@@ -112,6 +114,10 @@ public:
     virtual void setHigherProtectedBytes(int) {}
     // xHE-AAC (audioCoding 3): the next access unit of the stream, without its CRC; false when there is none (the transmitter then repeats the last one)
     virtual bool nextAccessUnit(std::vector<uint8_t>&) { return false; }
+    // xHE-AAC: > 0 for a source in real time (live sound, a coded file): the seconds of sound in one access unit. The transmitter then takes the
+    // access units of each audio super frame's time (400 ms; DRM+ 200 ms), pads the super frame when they are short, and drops sound up to the
+    // next independent frame when the encoder runs over the channel for longer than a super frame. 0: take access units until the bytes are full.
+    virtual double accessUnitSeconds() const { return 0; }
 };
 
 // Frames made of a known pseudo random pattern, for tests of the channel coding: frame content = pattern(seed, super frame index)
@@ -129,6 +135,11 @@ private:
 // Audio frames from our own AAC-LC encoder (drm_aacenc.h): kind 0 a melody, 1 a 1 kHz tone, 2 silence, 3 noise-like test sound (no two frames alike). nullptr for a
 // configuration that is not mono AAC at 12 or 24 kHz.
 std::unique_ptr<DrmAudioSource> makeDrmAacSource(const DrmTxConfig& cfg, int kind);
+// Live sound for a real transmission: 48 kHz interleaved stereo from pull48k (the microphone or a file of the transmit panel; it returns the frames it
+// gave, the rest is silence), mixed to mono, low-pass filtered and taken down to the AAC rate (12 or 24 kHz), then coded by our own AAC-LC encoder.
+// level: the gain applied before the encoder (1 = as it comes); the sound is limited softly below full scale. nullptr for a configuration that is
+// not mono AAC at 12 or 24 kHz.
+std::unique_ptr<DrmAudioSource> makeDrmAacPullSource(const DrmTxConfig& cfg, std::function<int(float* stereo, int frames)> pull48k, float level = 1.f);
 
 // xHE-AAC access units for a transmitter: a file of access units, each as a 2 byte big endian length and the bytes (the raw output of an encoder such as
 // exhale, cut at the access unit borders); it starts over at the end. nullptr when the file cannot be read or holds no access unit.
@@ -179,6 +190,8 @@ private:
 
 std::unique_ptr<ModeSynth> makeDrmSynth(const SynthConfig& cfg, double sampleRate);
 std::unique_ptr<ModeSynth> makeDrmSynth(const DrmTxConfig& tc, const SynthConfig& cfg, double sampleRate);
+// The same with the audio given (live sound, a file of xHE-AAC access units); nullptr audio: the test sound of the SynthConfig
+std::unique_ptr<ModeSynth> makeDrmSynth(const DrmTxConfig& tc, const SynthConfig& cfg, double sampleRate, std::unique_ptr<DrmAudioSource> audio);
 // The transmitter configuration and audio source that the synthetic source builds from a SynthConfig (the receiver tests build the same to know what was sent)
 DrmTxConfig drmTxConfigFromSynth(const SynthConfig& sc);
 std::unique_ptr<DrmAudioSource> drmAudioFromSynth(const SynthConfig& sc, const DrmTxConfig& tc);
