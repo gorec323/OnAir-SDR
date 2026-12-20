@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Native radios (RTL-SDR, Airspy, HydraSDR, BladeRF, LimeSDR, PlutoSDR, USRP, SDRplay, Fobos SDR, RFNM, Mirics MSi2500 / RSP1): the list of connected ones and the way to open one.
+// Native radios (RTL-SDR, Airspy, HydraSDR, BladeRF, LimeSDR, PlutoSDR, USRP, SDRplay, Fobos SDR, Harogic, RFNM, Mirics MSi2500 / RSP1): the list of connected ones and the way to open one.
 // The drivers are in source_rtlsdr.cpp, source_airspy.cpp, source_hydrasdr.cpp, source_bladerf.cpp, source_limesdr.cpp, source_plutosdr.cpp, source_usrp.cpp,
-// source_sdrplay.cpp, source_airspyhf.cpp, source_fobos.cpp and source_rx888.cpp;
+// source_sdrplay.cpp, source_airspyhf.cpp, source_fobos.cpp, source_harogic.cpp and source_rx888.cpp;
 // each loads the radio's own library at run time (native_common.h), so nothing here depends on those libraries being installed.
 // The exception is the RFNM (source_rfnm.cpp): librfnm has a C++ interface only, so it is linked, and only when CMake found it (DECT2_HAVE_RFNM).
 #include "native_common.h"
@@ -40,6 +40,9 @@ std::unique_ptr<TxSink> makeSpectranTx(const DeviceInfo& d);
 // ---- rsa (Tektronix RSA306 / RSA500A / RSA600A through the RSA API, source_rsa.cpp)
 void listRsa(std::vector<DeviceInfo>& out);
 std::unique_ptr<IqSource> makeRsa(const DeviceInfo& d);
+// ---- harogic (SAE-90 / E90 and the other Harogic analysers through the HTRA API, source_harogic.cpp)
+void listHarogic(std::vector<DeviceInfo>& out);
+std::unique_ptr<IqSource> makeHarogic(const DeviceInfo& d);
 // ---- signalhound (Signal Hound BB60 / SP145 / SM200 through the BB, SP and SM APIs, source_signalhound.cpp)
 void listSignalHound(std::vector<DeviceInfo>& out);
 std::unique_ptr<IqSource> makeSignalHound(const DeviceInfo& d);
@@ -71,6 +74,7 @@ std::vector<DeviceInfo> listNativeDevices(std::string& err) {
         native::listIcom(out);       // ---- icom
         native::listSpectran(out);   // ---- spectran
         native::listRsa(out);        // ---- rsa
+        native::listHarogic(out);    // ---- harogic
         native::listSignalHound(out);   // ---- signalhound
         native::listMirics(out);     // ---- mirics
 #ifdef DECT2_HAVE_RFNM
@@ -145,6 +149,7 @@ std::unique_ptr<IqSource> makeNativeSource(const DeviceInfo& d) {
     if (d.board == "icr8600") return native::makeIcom(d);        // ---- icom
     if (d.board == "spectran") return native::makeSpectran(d);   // ---- spectran
     if (d.board == "rsa") return native::makeRsa(d);             // ---- rsa
+    if (d.board == "harogic") return native::makeHarogic(d);     // ---- harogic
     if (d.board == "signalhound") return native::makeSignalHound(d);   // ---- signalhound
     if (d.board == "mirics") return native::makeMirics(d);       // ---- mirics
 #ifdef DECT2_HAVE_RFNM

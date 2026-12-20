@@ -652,6 +652,7 @@ bool sdrplayApiInstalled();   // the SDRplay API library (sdrplay_api.dll / libs
 bool rsaApiInstalled();       // Tektronix's RSA API library (RSA_API) was found (source_rsa.cpp)
 bool signalHoundApiInstalled();   // one of Signal Hound's API libraries (bb_api, sp_api, sm_api) was found (source_signalhound.cpp)
 bool spectranApiInstalled();  // Aaronia's RTSA API library (AaroniaRTSAAPI, from the RTSA-Suite PRO) was found (source_spectran.cpp)
+bool harogicApiInstalled();   // Harogic's HTRA API library (libhtraapi from SAStudio 4) was found (source_harogic.cpp)
 std::unique_ptr<IqSource> makeRtl(const DeviceInfo& d);
 std::unique_ptr<IqSource> makeAirspy(const DeviceInfo& d);
 std::unique_ptr<IqSource> makeHydra(const DeviceInfo& d);

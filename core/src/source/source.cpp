@@ -650,6 +650,14 @@ std::string soapyLocalEnumerateArgs(const std::string& module) {
     // SoapyHPSDR and SoapyNetSDR (UDP discovery broadcasts), SoapyIris (network discovery)
     static const char* const kNet[] = {"remote", "plutosdr", "redpitaya", "hpsdr", "netsdr", "iris"};
     for (const char* n : kNet) if (module == n) return "";
+    // SoapyHarogic finds the analyser by opening it, and the module leaves a thread behind that raced the native driver's Device_Open:
+    // an SAE-90 crashed in libhtraapi's PNM thread with both loaded. When Harogic's own library is there, the native driver has the
+    // analyser, so this module is not asked at all (its entry would be dropped as a duplicate of the native one anyway).
+    if (module == "harogic" && native::harogicApiInstalled()) {
+        static bool told = false;
+        if (!told) { told = true; fprintf(stderr, "SoapySDR: module harogic not asked (the native HTRA driver handles the analyser)\n"); }
+        return "";
+    }
     if (module == "uhd") return "driver=uhd,type=b200";   // UHD broadcasts for network USRPs unless the hint names the USB family
     return "driver=" + module;
 }

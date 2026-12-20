@@ -51,6 +51,7 @@ const UsbId kRadios[] = {
     {0x2500, 0x0020, "USRP B2xx"}, {0x2500, 0x0021, "USRP B2xx"}, {0x2500, 0x0022, "USRP B2xx"},
     {0x3923, 0x7813, "USRP B2xx"}, {0x3923, 0x7814, "USRP B2xx"},
     {0x1df7, 0, "SDRplay RSP"},
+    {0x6430, 0, "Harogic analyser"}, {0x367f, 0, "Harogic analyser"}, {0x04b5, 0, "Harogic analyser"},
 };
 
 const char* radioOf(uint16_t vid, uint16_t pid) {
@@ -186,6 +187,20 @@ std::vector<std::string> signalHoundApiHints() {
     if (native::signalHoundApiInstalled() || !usbVendorPresent(0x2817)) return {};
     return {"A Signal Hound device is plugged in but Signal Hound's API library (bb_api, sp_api or sm_api) was not found: it comes with Spike "
             "and with Signal Hound's SDK, from signalhound.com. Install Spike, or set ONAIR_SIGNALHOUND_DIR to the folder that holds the library, then restart OnAir"};
+}
+
+std::vector<std::string> harogicApiHints() {
+    // the vendor ids of Harogic's own udev rule (htra-cyusb.rules): the SAE-90 is 6430
+    if (native::harogicApiInstalled()) return {};
+    if (!(usbVendorPresent(0x6430) || usbVendorPresent(0x367f) || usbVendorPresent(0x04b5))) return {};
+#if defined(_WIN32)
+    return {"A Harogic analyser is plugged in but Harogic's HTRA API library (htra_api.dll) was not found: it comes with the HTRA_API package "
+            "and SAStudio 4. Put htra_api.dll with libliquid.dll, vcomp140.dll and vcruntime140.dll next to OnAir (or set ONAIR_HTRA_DIR to "
+            "the folder that holds htra_api.dll), then restart OnAir"};
+#else
+    return {"A Harogic analyser is plugged in but Harogic's HTRA API library (libhtraapi) was not found: it comes with SAStudio 4 and Harogic's "
+            "Linux driver package (usually /opt/htraapi; set ONAIR_HTRA_DIR to the folder that holds it), then restart OnAir"};
+#endif
 }
 
 std::vector<std::string> limeLibraryHints() {

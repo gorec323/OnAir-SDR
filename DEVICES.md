@@ -164,6 +164,18 @@ of 56 Msps divided by 1 to 4096 (OnAir takes the slowest one that carries the mo
 before starting the device in OnAir; it stays connected to OnAir until OnAir is closed. Install steps, what was measured and a test
 checklist for the other models: [docs/TEKTRONIX-RSA.md](docs/TEKTRONIX-RSA.md).
 
+# Harogic SAE-90 (and the other HTRA analysers)
+
+**Tried on a real SAE-90 under Linux** (FM broadcast decoded, open/close and retune cycles repeat; the Windows DLL matches the same
+API header and the driver cross-compiles for Windows). Receive only: Harogic's real-time spectrum analysers (SAE-90 / E90, SAM, NX,
+TRX) through Harogic's **HTRA API** (`libhtraapi.so` on Linux, `htra_api.dll` on Windows; the library behind SAStudio 4), which OnAir
+does not ship. On Linux it comes with Harogic's driver package in `/opt/htraapi` (or with SAStudio 4); on Windows it is the
+`HTRA_API\x64\htra_api` package or SAStudio 4's `bin` folder. Close SAStudio before starting the device in OnAir. The analyser is used
+in its IQ mode: int16 I/Q at the converter's rate (122.88 Msps on the SAE-90) divided by an integer decimation, the smallest rate at or
+above what the mode asks for, though the SAE-90 rounds the decimation up to a power of two and the rate the library reports back is
+the one used. The gain slider is the reference level, 0 dB = 0 dBm and 100 dB = -100 dBm, and the samples are scaled so that a signal
+at the reference level is 1.0. Install steps, the first-hardware-run checks and a test checklist: [docs/HAROGIC.md](docs/HAROGIC.md).
+
 # Signal Hound BB60, SP145, SM200 and VSG60A
 
 Experimental, tried on a BB60D, an SP145 and a VSG60A: Signal Hound's USB real-time spectrum analysers (BB60A / BB60C / BB60D, SP145,
